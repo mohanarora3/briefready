@@ -7,8 +7,12 @@ Nothing is marked confirmed unless its quote survives the gate in verify.py.
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from .extract_stub import candidates, missing_decisions, vague_points
 from .schema import (
@@ -98,3 +102,16 @@ def review(request: ReviewRequest) -> ReviewResponse:
             claims_rejected=sum(1 for g in gated if not g.confirmed),
         ),
     )
+
+
+# The static mount goes last: Starlette matches routes in order, so it must not
+# come before /api/*.
+FRONTEND_DIST = Path(
+    os.environ.get(
+        "FRONTEND_DIST",
+        Path(__file__).resolve().parents[2] / "frontend" / "dist",
+    )
+)
+
+if FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="frontend")

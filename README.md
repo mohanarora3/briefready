@@ -80,6 +80,25 @@ npm install
 npm run dev
 ```
 
+## Deploy
+
+One container serves both the page and the API: the `Dockerfile` builds the React
+app, then FastAPI mounts the built files at `/`, so there is no second service and
+no CORS to configure.
+
+```
+docker build -t briefready .
+docker run -p 8000:8000 briefready
+```
+
+The container listens on `$PORT` (default 8000) and on `0.0.0.0`, so a host that
+injects `PORT` works as-is. `FRONTEND_DIST` overrides where the built files are
+looked for.
+
+Deployed on Render's free web service (Docker, no card, 512 MB). A free instance
+spins down after 15 idle minutes and takes about a minute to wake, so the first
+request after a quiet spell is slow.
+
 ## Tests
 
 ```
