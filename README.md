@@ -43,10 +43,27 @@ quote that is inside the pasted text.
   checklist and question list, the front end.
 - Stub: extraction. `backend/app/extract_stub.py` is deterministic Python, not a
   model call. It proposes sentence-level candidates (quoting them verbatim), adds
-  one deliberate paraphrase so the gate has something to reject, flags sentences
-  with no measurable criterion, and walks a fixed decision checklist for gaps.
+  one deliberate paraphrase so the gate has something to reject, flags wording
+  that cannot be tested, and walks a fixed decision checklist for gaps.
   Swapping in a model call means replacing `candidates()`; the gate and the
   response shape do not change.
+
+What the extractor does with real text:
+
+- **Splitting.** Full stops, question and exclamation marks, newlines and list
+  markers (`-`, `*`, `1.`). Semicolons split a line only when the line holds a
+  list of them, so a single semicolon inside prose does not come back as a
+  fragment. Decimals like `5.5` stay whole, and every quote keeps its own
+  punctuation so it still matches verbatim.
+- **Vague wording.** A named list of terms that cannot be built or checked
+  (`modern`, `professional`, `clean`, `fast`, `user-friendly`, `as soon as
+  possible`, `reasonable`, and a dozen more), matched on whole words so `fast`
+  does not fire inside `breakfast`. Each hit names the terms it found and carries
+  the question that would make them testable.
+- **Gaps.** Eleven decisions a brief needs: pages and screens, features, content
+  ownership, dates, definition of done, budget, revisions, hosting and domain,
+  accessibility, analytics, and who signs off. Each one the text never addresses
+  comes back with its own question for the client.
 - Not done: deployment, and a database (none needed for the MVP).
 
 ## Layout
@@ -109,4 +126,4 @@ cd backend
 python -m pytest -q
 ```
 
-16 passed.
+31 passed.

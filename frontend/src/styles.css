@@ -110,6 +110,7 @@ blockquote {
 }
 
 .reason { margin: 6px 0 0; color: var(--warn); font-size: 13px; }
+.ask { margin: 4px 0 0; color: var(--muted); font-size: 13px; font-style: italic; }
 .empty { color: var(--muted); font-size: 14px; margin: 0; }
 
 section.brief, section.checklist, section.questions {

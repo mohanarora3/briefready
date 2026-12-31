@@ -17,11 +17,13 @@ export const stubResponse = {
       reason:
         "The quote is not in the pasted text word for word (paraphrased or invented).",
       quote: "The client wants a modern professional design.",
+      question: "Which sites or styles should it look like?",
     },
     {
       point: "Make it look modern and professional.",
-      reason: "No measurable criterion in the sentence, so it cannot be built or checked.",
+      reason: '"modern", "professional" cannot be tested: there is no criterion to build or check against.',
       quote: "",
+      question: 'What does "modern" mean here - which two sites or styles should it look like?',
     },
   ],
   missing: [

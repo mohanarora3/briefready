@@ -59,3 +59,25 @@ def test_claims_from_outside_the_text_never_reach_confirmed():
 
 def test_empty_text_is_refused():
     assert client.post("/api/review", json={"text": ""}).status_code == 422
+
+
+def test_unclear_points_carry_a_question():
+    """Every unclear point says what to ask, and vague wording feeds the client list."""
+    body = post(CLIENT_TEXT)
+    assert body["unclear"]
+    assert all(u["question"].endswith("?") for u in body["unclear"])
+    assert any(u["question"] in body["questions"] for u in body["unclear"])
+
+
+def test_questions_cover_every_missing_item():
+    body = post(CLIENT_TEXT)
+    assert len(body["questions"]) >= len(body["missing"])
+    for item in body["missing"]:
+        assert item["question"] in body["questions"]
+
+
+def test_new_checklist_gaps_reach_the_api():
+    body = post(CLIENT_TEXT)
+    items = [m["item"] for m in body["missing"]]
+    for expected in ["hosting and domain", "accessibility", "analytics", "who signs off"]:
+        assert expected in items

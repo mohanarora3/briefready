@@ -27,6 +27,14 @@ from .schema import (
 )
 from .verify import gate_claims
 
+# What to ask when a candidate claim fails the quote gate. The gate itself is
+# untouched; this only turns its reason into a question for the client.
+GATE_QUESTIONS = {
+    "empty_quote": "Which sentence in the message says this, word for word?",
+    "quote_too_short": "Which fuller sentence in the message says this?",
+    "not_in_source": "Which sentence in the message says this, word for word?",
+}
+
 QUOTE_RULE = (
     "A point is confirmed only when its quote appears in the pasted text word "
     "for word (whitespace and letter case ignored). Anything else is unclear."
@@ -54,12 +62,18 @@ def review(request: ReviewRequest) -> ReviewResponse:
     gated = gate_claims(text, candidates(text))
     confirmed = [ConfirmedPoint(point=g.point, quote=g.quote) for g in gated if g.confirmed]
     unclear = [
-        UnclearPoint(point=g.point, reason=g.reason, quote=g.quote)
+        UnclearPoint(
+            point=g.point,
+            reason=g.reason,
+            quote=g.quote,
+            question=GATE_QUESTIONS["not_in_source"],
+        )
         for g in gated
         if not g.confirmed
     ]
-    for point, reason in vague_points(text):
-        unclear.append(UnclearPoint(point=point, reason=reason))
+    vague = vague_points(text)
+    for point, reason, question in vague:
+        unclear.append(UnclearPoint(point=point, reason=reason, question=question))
 
     missing = [
         MissingItem(item=label, question=question) for label, question in missing_decisions(text)
@@ -94,7 +108,7 @@ def review(request: ReviewRequest) -> ReviewResponse:
         brief_title="Project brief (draft, editable)",
         brief_sections=sections,
         deliverables=deliverables,
-        questions=[m.question for m in missing],
+        questions=[m.question for m in missing] + [q for _, _, q in vague],
         meta=ReviewMeta(
             extractor="stub",
             quote_rule=QUOTE_RULE,

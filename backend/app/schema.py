@@ -18,6 +18,7 @@ class UnclearPoint(BaseModel):
     point: str
     reason: str
     quote: str = ""
+    question: str = ""
 
 
 class MissingItem(BaseModel):

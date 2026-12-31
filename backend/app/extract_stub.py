@@ -1,17 +1,19 @@
 """A deterministic stand-in for the extraction model.
 
-There is no model call yet. This module does three things, all in plain Python,
-so the pipeline (candidate claims -> quote gate -> brief) is real and testable
-before any provider is wired in:
+There is no model call yet. Everything here is plain Python, so the pipeline
+(candidate claims -> quote gate -> brief) is real and testable before any
+provider is wired in:
 
 1. `candidates(text)` proposes claims, each carrying the span it says it came
-   from. Sentences are quoted verbatim from the pasted text, and one candidate
-   is deliberately paraphrased so the gate has something to reject.
-2. `vague_points(text)` picks sentences with no measurable criterion.
-3. `missing_decisions(text)` walks a fixed checklist of decisions a project
-   brief needs, and reports the ones the text never addresses.
+   from. Sentences are quoted verbatim, and one candidate is deliberately
+   paraphrased so the gate has something to reject.
+2. `vague_points(text)` finds wording that cannot be tested, names the term and
+   asks the question that would make it testable.
+3. `missing_decisions(text)` walks a fixed checklist of the decisions a project
+   brief needs and reports the ones the text never addresses.
 
-Replace `candidates` with a model call later; the gate does not change.
+Replace `candidates` with a model call later; the gate and the response shape
+do not change.
 """
 
 from __future__ import annotations
@@ -20,85 +22,149 @@ import re
 
 from .verify import Candidate
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
+_LIST_MARKER = re.compile(r"^\s*(?:[-*•·]|\d+[.)])\s+")
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
 
-VAGUE_MARKERS = (
-    "modern",
-    "nice",
-    "clean looking",
-    "good looking",
-    "attractive",
-    "some",
-    "a few",
-    "asap",
-    "soon",
-    "fast",
-    "quick",
-    "etc",
-    "similar to",
-    "better",
-    "professional",
-    "user friendly",
-    "user-friendly",
-)
+# Terms that cannot be built or checked. Each one carries the question that
+# turns it into something testable. Matching is on whole words, so "fast" does
+# not fire inside "breakfast".
+VAGUE_TERMS: list[tuple[str, str]] = [
+    ("modern", 'What does "modern" mean here - which two sites or styles should it look like?'),
+    ("professional", 'What would make it look "professional" to you - a reference site or two?'),
+    ("clean", 'What does "clean" mean in practice - fewer sections, more space, simpler type?'),
+    ("fast", 'How fast is "fast" - a page load target in seconds, or a specific action?'),
+    ("user-friendly", "Which task should a first-time visitor finish without any help?"),
+    ("user friendly", "Which task should a first-time visitor finish without any help?"),
+    ("easy to use", "Which task should a first-time visitor finish without any help?"),
+    ("as soon as possible", "What is the actual date you need this by?"),
+    ("asap", "What is the actual date you need this by?"),
+    ("reasonable", "What number would count as reasonable for this?"),
+    ("nice", "What specifically should look or work differently from what you have now?"),
+    ("good looking", "Which site should it look as good as?"),
+    ("attractive", "Which site should it look as good as?"),
+    ("simple", "Which parts can be cut, and which must stay?"),
+    ("soon", "What is the actual date?"),
+    ("better", "Better than what, and measured how?"),
+    ("similar to", "Which site exactly, and which parts of it?"),
+    ("etc", "What else, listed out?"),
+    ("a few", "How many exactly?"),
+    ("some", "How many exactly?"),
+    ("lots of", "How many exactly?"),
+    ("high quality", "What would you check to decide it is high quality?"),
+]
 
 # (label, keywords that would settle it, the question to send the client)
-DECISION_CHECKLIST = [
+DECISION_CHECKLIST: list[tuple[str, tuple[str, ...], str]] = [
     (
         "pages and screens",
-        ("page", "pages", "screen", "screens", "homepage", "home page", "dashboard"),
+        ("page", "pages", "screen", "screens", "homepage", "home page", "dashboard", "layout"),
         "Which pages or screens do you want, and what goes on each one?",
     ),
     (
         "features",
-        ("feature", "features", "login", "sign up", "signup", "payment", "search", "form", "chat"),
+        ("feature", "features", "login", "sign up", "signup", "payment", "search", "form",
+         "chat", "booking", "upload", "filter", "cart", "checkout", "ordering", "blog",
+         "newsletter", "reviews"),
         "Which features are in scope for the first version, and which can wait?",
     ),
     (
         "content ownership",
-        ("content", "copy", "text", "photos", "images", "logo", "wording"),
-        "Who writes and supplies the content and images?",
+        ("content", "copy", "text", "photos", "images", "logo", "wording", "we will write",
+         "i will write", "you write"),
+        "Who writes and supplies the text and images, and by when?",
     ),
     (
         "dates",
-        ("by ", "before ", "deadline", "launch", "week", "month", "january", "february", "march", "april",
-         "may", "june", "july", "august", "september", "october", "november", "december", "date"),
-        "What is the deadline, and is there a launch date fixed?",
+        ("deadline", "launch", "before ", "by ", "week", "month", "january", "february",
+         "march", "april", "may", "june", "july", "august", "september", "october",
+         "november", "december", "date", "go live"),
+        "What is the deadline, and is a launch date already fixed?",
     ),
     (
         "definition of done",
-        ("approved", "sign off", "sign-off", "acceptance", "final", "handover", "done means"),
+        ("acceptance", "handover", "done means", "finished means", "final version",
+         "complete when", "approved version"),
         "What has to be true for you to call this finished?",
     ),
     (
         "budget",
-        ("budget", "rupees", "inr", "rs", "usd", "$", "pay", "cost", "price"),
-        "What is the budget, and how are payments split?",
+        ("budget", "rupees", "inr", "rs", "usd", "$", "pay", "cost", "price", "quote"),
+        "What is the budget, and how are the payments split?",
     ),
     (
         "revisions",
-        ("revision", "revisions", "changes round", "feedback round", "iterations"),
+        ("revision", "revisions", "feedback round", "iterations", "rounds of changes",
+         "changes included"),
         "How many rounds of changes are included before extra work is charged?",
+    ),
+    (
+        "hosting and domain",
+        ("hosting", "host", "domain", "server", "deploy", "aws", "vercel", "netlify",
+         "render", "cpanel", "cloudflare"),
+        "Who buys and manages the hosting and the domain, and are they already paid for?",
+    ),
+    (
+        "accessibility",
+        ("accessib", "a11y", "screen reader", "wcag", "contrast", "keyboard", "alt text"),
+        "Does it need to meet an accessibility standard, and will anyone test it with a screen reader?",
+    ),
+    (
+        "analytics",
+        ("analytics", "tracking", "metrics", "ga4", "google analytics", "events to track",
+         "measure", "report"),
+        "Which analytics or tracking do you want, and what exactly has to be measured?",
+    ),
+    (
+        "who signs off",
+        ("signs off", "sign off", "sign-off", "approver", "stakeholder", "approve",
+         "who approves"),
+        "Who signs this off, and does anyone else need to approve it before launch?",
     ),
 ]
 
 
-def sentences(text: str) -> list[str]:
-    parts = [part.strip() for part in _SENTENCE_SPLIT.split(text or "")]
-    return [part for part in parts if part]
+def _term_pattern(term: str) -> re.Pattern[str]:
+    return re.compile(r"(?<![\w-])" + re.escape(term) + r"(?![\w-])", re.IGNORECASE)
+
+
+_VAGUE_PATTERNS = [(term, question, _term_pattern(term)) for term, question in VAGUE_TERMS]
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split pasted text into sentence-sized units.
+
+    Handles full stops, question and exclamation marks, semicolons, newlines and
+    list markers ("-", "*", "1."), and leaves decimals like 5.5 alone.
+
+    Semicolons split a line only when the line holds a list of them (two or
+    more); a single semicolon inside prose stays part of the sentence, so a
+    quote does not come back as a fragment.
+    """
+    chunks: list[str] = []
+    for line in (text or "").replace("\r\n", "\n").split("\n"):
+        line = _LIST_MARKER.sub("", line).strip()
+        if not line:
+            continue
+        pieces = line.split(";") if line.count(";") >= 2 else [line]
+        for piece in pieces:
+            for part in _SENTENCE_BREAK.split(piece):
+                part = part.strip(" \t-*•·;")
+                if part:
+                    chunks.append(part)
+    return chunks
 
 
 def candidates(text: str) -> list[Candidate]:
     """Propose claims. One of them is a paraphrase on purpose."""
     found: list[Candidate] = []
-    for sentence in sentences(text):
+    for sentence in split_sentences(text):
         if len(sentence.split()) < 4:
             continue
-        if _is_vague(sentence):
+        if _vague_terms_in(sentence):
             continue
         label = sentence if len(sentence) <= 70 else sentence[:67].rstrip() + "..."
         found.append(Candidate(point=f"The client said: {label}", quote=sentence))
-        if len(found) >= 6:
+        if len(found) >= 8:
             break
 
     # Deliberately not word for word: this is what a lazy extractor produces,
@@ -113,23 +179,29 @@ def candidates(text: str) -> list[Candidate]:
     return found
 
 
-def vague_points(text: str) -> list[tuple[str, str]]:
-    """Sentences with no measurable criterion, as (point, reason)."""
-    points: list[tuple[str, str]] = []
-    for sentence in sentences(text):
-        if _is_vague(sentence):
-            points.append(
-                (
-                    sentence,
-                    "No measurable criterion in the sentence, so it cannot be built or checked.",
-                )
-            )
+def _vague_terms_in(sentence: str) -> list[tuple[str, str]]:
+    hits: list[tuple[str, str]] = []
+    for term, question, pattern in _VAGUE_PATTERNS:
+        if pattern.search(sentence):
+            if not any(term == seen for seen, _ in hits):
+                hits.append((term, question))
+    return hits
+
+
+def vague_points(text: str) -> list[tuple[str, str, str]]:
+    """Sentences with untestable wording, as (point, reason, question)."""
+    points: list[tuple[str, str, str]] = []
+    for sentence in split_sentences(text):
+        hits = _vague_terms_in(sentence)
+        if not hits:
+            continue
+        terms = ", ".join(f'"{term}"' for term, _ in hits)
+        reason = f"{terms} cannot be tested: there is no criterion to build or check against."
+        question = hits[0][1]
+        if len(hits) > 1:
+            question = " ".join(q for _, q in hits)
+        points.append((sentence, reason, question))
     return points
-
-
-def _is_vague(sentence: str) -> bool:
-    lowered = sentence.casefold()
-    return any(marker in lowered for marker in VAGUE_MARKERS)
 
 
 def missing_decisions(text: str) -> list[tuple[str, str]]:

@@ -93,6 +93,7 @@ export default function App() {
                   <li key={index}>
                     <p className="point">{point.point}</p>
                     <p className="reason">{point.reason}</p>
+                    {point.question && <p className="ask">Ask: {point.question}</p>}
                   </li>
                 ))}
               </ul>

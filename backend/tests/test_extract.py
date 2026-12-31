@@ -1,0 +1,109 @@
+"""Tests for the deterministic extractor: splitting, gaps and vague wording."""
+
+from __future__ import annotations
+
+from app.extract_stub import (
+    DECISION_CHECKLIST,
+    candidates,
+    missing_decisions,
+    split_sentences,
+    vague_points,
+)
+
+CLIENT_TEXT = (
+    "Hi, we need a website for our bakery. It should have five pages, one of them "
+    "a gallery. We want it live before Diwali. We will send the photos ourselves. "
+    "Make it look modern and professional."
+)
+
+
+def test_splits_on_semicolons():
+    parts = split_sentences("Five pages; a gallery; a contact form")
+    assert parts == ["Five pages", "a gallery", "a contact form"]
+
+
+def test_a_single_semicolon_inside_prose_is_not_split():
+    parts = split_sentences("It should have five pages; one of them a gallery.")
+    assert parts == ["It should have five pages; one of them a gallery."]
+
+
+def test_splits_list_items_and_lines():
+    parts = split_sentences("- five pages\n- a gallery\n1. contact form")
+    assert parts == ["five pages", "a gallery", "contact form"]
+
+
+def test_keeps_decimals_together_and_punctuation_attached():
+    """Quotes must stay verbatim, so the sentence keeps its own full stop."""
+    parts = split_sentences("The budget is 5.5 lakh. Is that fixed?")
+    assert parts == ["The budget is 5.5 lakh.", "Is that fixed?"]
+
+
+def test_checklist_covers_every_decision():
+    labels = [label for label, _, _ in DECISION_CHECKLIST]
+    assert labels == [
+        "pages and screens",
+        "features",
+        "content ownership",
+        "dates",
+        "definition of done",
+        "budget",
+        "revisions",
+        "hosting and domain",
+        "accessibility",
+        "analytics",
+        "who signs off",
+    ]
+    assert all(question.endswith("?") for _, _, question in DECISION_CHECKLIST)
+
+
+def test_reports_the_new_gaps_with_their_own_question():
+    missing = dict(missing_decisions(CLIENT_TEXT))
+    assert "hosting and domain" in missing
+    assert "accessibility" in missing
+    assert "analytics" in missing
+    assert "who signs off" in missing
+    assert "domain" in missing["hosting and domain"]
+    assert "screen reader" in missing["accessibility"]
+
+
+def test_a_gap_closes_when_the_text_addresses_it():
+    text = CLIENT_TEXT + " Hosting is on Vercel and we already pay for the domain."
+    assert "hosting and domain" not in dict(missing_decisions(text))
+
+
+def test_every_named_vague_term_is_detected():
+    for phrase in [
+        "Make it modern.",
+        "It should look professional.",
+        "A clean layout please.",
+        "The site must be fast.",
+        "Keep it user-friendly.",
+        "We need it as soon as possible.",
+        "Pick a reasonable number of pages.",
+    ]:
+        assert vague_points(phrase), phrase
+
+
+def test_vague_terms_match_whole_words_only():
+    assert vague_points("Breakfast menu should be listed.") == []
+
+
+def test_each_vague_point_carries_a_question():
+    points = vague_points("Make it look modern and professional.")
+    assert points
+    sentence, reason, question = points[0]
+    assert "modern" in reason and "professional" in reason
+    assert question.endswith("?")
+    assert "modern" in question
+
+
+def test_vague_sentences_do_not_become_candidates():
+    quoted = " ".join(c.quote for c in candidates("Make it look modern and professional."))
+    assert "modern" not in quoted
+
+
+def test_candidates_quote_the_text_verbatim():
+    for candidate in candidates(CLIENT_TEXT):
+        if candidate.quote == "The client wants a modern professional design.":
+            continue  # the deliberate paraphrase the gate must reject
+        assert candidate.quote in CLIENT_TEXT
