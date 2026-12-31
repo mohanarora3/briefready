@@ -54,7 +54,8 @@ What the extractor does with real text:
   markers (`-`, `*`, `1.`). Semicolons split a line only when the line holds a
   list of them, so a single semicolon inside prose does not come back as a
   fragment. Decimals like `5.5` stay whole, and every quote keeps its own
-  punctuation so it still matches verbatim.
+  punctuation so it still matches verbatim. A long message is not truncated
+  (the cap is 40 candidate claims, only to stop runaway input).
 - **Vague wording.** A named list of terms that cannot be built or checked
   (`modern`, `professional`, `clean`, `fast`, `user-friendly`, `as soon as
   possible`, `reasonable`, and a dozen more), matched on whole words so `fast`
@@ -126,4 +127,4 @@ cd backend
 python -m pytest -q
 ```
 
-31 passed.
+32 passed.

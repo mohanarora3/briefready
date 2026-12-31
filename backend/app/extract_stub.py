@@ -22,6 +22,9 @@ import re
 
 from .verify import Candidate
 
+# A real client message can run long; the cap only stops runaway input.
+MAX_CANDIDATES = 40
+
 _LIST_MARKER = re.compile(r"^\s*(?:[-*•·]|\d+[.)])\s+")
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
 
@@ -164,7 +167,7 @@ def candidates(text: str) -> list[Candidate]:
             continue
         label = sentence if len(sentence) <= 70 else sentence[:67].rstrip() + "..."
         found.append(Candidate(point=f"The client said: {label}", quote=sentence))
-        if len(found) >= 8:
+        if len(found) >= MAX_CANDIDATES:
             break
 
     # Deliberately not word for word: this is what a lazy extractor produces,

@@ -107,3 +107,9 @@ def test_candidates_quote_the_text_verbatim():
         if candidate.quote == "The client wants a modern professional design.":
             continue  # the deliberate paraphrase the gate must reject
         assert candidate.quote in CLIENT_TEXT
+
+
+def test_a_long_message_is_not_truncated():
+    text = " ".join(f"Requirement number {i} is a real sentence here." for i in range(1, 16))
+    quoted = [c.quote for c in candidates(text)]
+    assert len(quoted) == 16  # 15 sentences plus the deliberate paraphrase
