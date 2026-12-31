@@ -9,6 +9,9 @@ deliverables checklist and the questions to send the client.
 
 One page, no accounts, nothing sent to the client automatically.
 
+Live: https://briefready-l9a2.onrender.com (free Render instance, so the first
+request after 15 idle minutes takes about a minute to wake).
+
 ## The hard rule
 
 > Nothing is shown as confirmed unless its quoted span exists word for word in the
