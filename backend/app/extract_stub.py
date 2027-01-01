@@ -165,8 +165,7 @@ def candidates(text: str) -> list[Candidate]:
             continue
         if _vague_terms_in(sentence):
             continue
-        label = sentence if len(sentence) <= 70 else sentence[:67].rstrip() + "..."
-        found.append(Candidate(point=f"The client said: {label}", quote=sentence))
+        found.append(Candidate(point=sentence, quote=sentence))
         if len(found) >= MAX_CANDIDATES:
             break
 

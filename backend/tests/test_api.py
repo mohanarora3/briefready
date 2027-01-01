@@ -81,3 +81,45 @@ def test_new_checklist_gaps_reach_the_api():
     items = [m["item"] for m in body["missing"]]
     for expected in ["hosting and domain", "accessibility", "analytics", "who signs off"]:
         assert expected in items
+
+
+def test_every_confirmed_point_points_at_its_own_sentence():
+    """The interface highlights these spans, so each one must slice the real quote."""
+    body = post(CLIENT_TEXT)
+    for point in body["confirmed"]:
+        start, end = point["span"]
+        assert 0 <= start < end <= len(CLIENT_TEXT)
+        assert CLIENT_TEXT[start:end].strip() == point["quote"].strip()
+
+
+def test_rejected_claims_are_reported_with_a_reason():
+    body = post(CLIENT_TEXT)
+    assert body["rejected"]
+    for claim in body["rejected"]:
+        assert claim["point"]
+        assert claim["reason"]
+    assert any("word for word" in c["reason"].lower() for c in body["rejected"])
+    assert len(body["rejected"]) == body["meta"]["claims_rejected"]
+
+
+def test_unclear_points_say_which_kind_they_are():
+    body = post(CLIENT_TEXT)
+    kinds = {point["kind"] for point in body["unclear"]}
+    assert kinds == {"gate", "vague"}
+
+
+def test_vague_wording_points_at_the_sentence_it_came_from():
+    body = post(CLIENT_TEXT)
+    vague = [point for point in body["unclear"] if point["kind"] == "vague"]
+    assert vague
+    for point in vague:
+        start, end = point["span"]
+        assert CLIENT_TEXT[start:end].strip() == point["point"].strip()
+
+
+def test_a_rejected_claim_never_carries_a_span():
+    """A claim the gate refused cannot be highlighted: its quote is not in the text."""
+    body = post(CLIENT_TEXT)
+    for point in body["unclear"]:
+        if point["kind"] == "gate":
+            assert point["span"] is None

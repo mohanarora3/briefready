@@ -12,6 +12,9 @@ class ReviewRequest(BaseModel):
 class ConfirmedPoint(BaseModel):
     point: str
     quote: str
+    # Character range of the quote inside the pasted text, so the interface can
+    # highlight the exact sentence. None when the quote could not be located.
+    span: list[int] | None = None
 
 
 class UnclearPoint(BaseModel):
@@ -19,6 +22,18 @@ class UnclearPoint(BaseModel):
     reason: str
     quote: str = ""
     question: str = ""
+    span: list[int] | None = None
+    # "vague" for wording that cannot be tested, "gate" for a claim the quote
+    # check refused to confirm.
+    kind: str = "gate"
+
+
+class RejectedClaim(BaseModel):
+    """A claim the extractor proposed that the quote gate refused to confirm."""
+
+    point: str
+    quote: str
+    reason: str
 
 
 class MissingItem(BaseModel):
@@ -47,6 +62,7 @@ class ReviewResponse(BaseModel):
     confirmed: list[ConfirmedPoint]
     unclear: list[UnclearPoint]
     missing: list[MissingItem]
+    rejected: list[RejectedClaim] = Field(default_factory=list)
     brief_title: str
     brief_sections: list[BriefSection]
     deliverables: list[Deliverable]

@@ -15,11 +15,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from .extract_stub import candidates, missing_decisions, vague_points
+from .locate import span_or_none
 from .schema import (
     BriefSection,
     ConfirmedPoint,
     Deliverable,
     MissingItem,
+    RejectedClaim,
     ReviewMeta,
     ReviewRequest,
     ReviewResponse,
@@ -40,7 +42,7 @@ QUOTE_RULE = (
     "for word (whitespace and letter case ignored). Anything else is unclear."
 )
 
-app = FastAPI(title="BriefReady API", version="0.1.0")
+app = FastAPI(title="BriefReady API", version="0.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -60,20 +62,39 @@ def review(request: ReviewRequest) -> ReviewResponse:
     text = request.text
 
     gated = gate_claims(text, candidates(text))
-    confirmed = [ConfirmedPoint(point=g.point, quote=g.quote) for g in gated if g.confirmed]
+    confirmed = [
+        ConfirmedPoint(point=g.point, quote=g.quote, span=span_or_none(text, g.quote))
+        for g in gated
+        if g.confirmed
+    ]
+    rejected = [
+        RejectedClaim(point=g.point, quote=g.quote, reason=g.reason)
+        for g in gated
+        if not g.confirmed
+    ]
     unclear = [
         UnclearPoint(
             point=g.point,
             reason=g.reason,
             quote=g.quote,
             question=GATE_QUESTIONS["not_in_source"],
+            span=None,
+            kind="gate",
         )
         for g in gated
         if not g.confirmed
     ]
     vague = vague_points(text)
     for point, reason, question in vague:
-        unclear.append(UnclearPoint(point=point, reason=reason, question=question))
+        unclear.append(
+            UnclearPoint(
+                point=point,
+                reason=reason,
+                question=question,
+                span=span_or_none(text, point),
+                kind="vague",
+            )
+        )
 
     missing = [
         MissingItem(item=label, question=question) for label, question in missing_decisions(text)
@@ -81,16 +102,18 @@ def review(request: ReviewRequest) -> ReviewResponse:
 
     sections = [
         BriefSection(
-            heading="What the client confirmed",
-            body="\n".join(f"- {c.point}" for c in confirmed) or "Nothing yet.",
+            heading="Scope, as confirmed",
+            body="\n".join(f"- {c.point}" for c in confirmed) or "Nothing confirmed yet.",
         ),
         BriefSection(
-            heading="What is still unclear",
-            body="\n".join(f"- {u.point} ({u.reason})" for u in unclear) or "Nothing yet.",
+            heading="Needs a decision",
+            body="\n".join(f"- {u.point} ({u.reason})" for u in unclear)
+            or "Nothing is ambiguous.",
         ),
         BriefSection(
-            heading="What was never mentioned",
-            body="\n".join(f"- {m.item}" for m in missing) or "Nothing missing.",
+            heading="Never mentioned",
+            body="\n".join(f"- {m.item}: {m.question}" for m in missing)
+            or "Every decision the brief needs is covered.",
         ),
     ]
 
@@ -105,6 +128,7 @@ def review(request: ReviewRequest) -> ReviewResponse:
         confirmed=confirmed,
         unclear=unclear,
         missing=missing,
+        rejected=rejected,
         brief_title="Project brief (draft, editable)",
         brief_sections=sections,
         deliverables=deliverables,
@@ -113,7 +137,7 @@ def review(request: ReviewRequest) -> ReviewResponse:
             extractor="stub",
             quote_rule=QUOTE_RULE,
             claims_seen=len(gated),
-            claims_rejected=sum(1 for g in gated if not g.confirmed),
+            claims_rejected=len(rejected),
         ),
     )
 

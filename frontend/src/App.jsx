@@ -1,156 +1,381 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { review } from "./api.js";
-
-const SAMPLE_TEXT =
-  "Hi, we need a website for our bakery. It should have five pages, one of them a gallery. " +
-  "We want it live before Diwali. We will send the photos ourselves. " +
-  "Make it look modern and professional.";
-
-function Group({ title, count, tone, children }) {
-  return (
-    <section className={`group group-${tone}`}>
-      <h2>
-        {title} <span className="count">{count}</span>
-      </h2>
-      {children}
-    </section>
-  );
-}
+import { SAMPLES } from "./samples.js";
+import { buildSegments, lineOf } from "./lib/highlight.js";
+import { briefMarkdown, downloadText, questionsToText, sectionsToText } from "./lib/markdown.js";
+import { useCopy } from "./lib/useCopy.js";
+import Composer from "./components/Composer.jsx";
+import Summary from "./components/Summary.jsx";
+import SourcePanel from "./components/SourcePanel.jsx";
+import GroupColumn from "./components/GroupColumn.jsx";
+import { ConfirmedItem, MissingItem, UnclearItem } from "./components/PointItem.jsx";
+import BriefCard from "./components/BriefCard.jsx";
+import ChecklistCard from "./components/ChecklistCard.jsx";
+import QuestionsCard from "./components/QuestionsCard.jsx";
+import GatePanel from "./components/GatePanel.jsx";
+import EmptyState from "./components/EmptyState.jsx";
+import Skeleton from "./components/Skeleton.jsx";
+import Toast from "./components/Toast.jsx";
 
 export default function App() {
   const [text, setText] = useState("");
+  const [status, setStatus] = useState("idle"); // idle | loading | ready | error
   const [result, setResult] = useState(null);
-  const [sample, setSample] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [brief, setBrief] = useState("");
+  const [error, setError] = useState("");
+  const [sections, setSections] = useState([]);
+  const [checked, setChecked] = useState(() => new Set());
+  const [active, setActive] = useState(null);
+  const { copied, copy } = useCopy();
 
-  async function onReview() {
-    if (!text.trim()) return;
-    setBusy(true);
-    const { data, sample: isSample } = await review(text);
-    setResult(data);
-    setSample(isSample);
-    setBrief(
-      data.brief_sections.map((s) => `${s.heading}\n${s.body}`).join("\n\n")
-    );
-    setBusy(false);
+  const resultsRef = useRef(null);
+  const requestRef = useRef(null);
+
+  const runReview = useCallback(
+    async (input) => {
+      const value = (input ?? text).trim();
+      if (!value) return;
+      if (requestRef.current) requestRef.current.abort();
+      const controller = new AbortController();
+      requestRef.current = controller;
+      setStatus("loading");
+      setError("");
+      setActive(null);
+      try {
+        const data = await review(value, { signal: controller.signal });
+        setResult(data);
+        setSections(data.brief_sections.map((section) => ({ ...section })));
+        setChecked(
+          new Set(
+            data.deliverables
+              .map((item, index) => (item.status === "confirmed" ? index : -1))
+              .filter((index) => index >= 0)
+          )
+        );
+        setStatus("ready");
+      } catch (problem) {
+        if (problem.name === "AbortError") return;
+        setStatus("error");
+        setError(
+          problem.message ||
+            "The review service did not answer. Check the connection and try again."
+        );
+      }
+    },
+    [text]
+  );
+
+  useEffect(() => {
+    if (status !== "ready") return;
+    const node = resultsRef.current;
+    if (!node) return;
+    const top = node.getBoundingClientRect().top + window.scrollY - 76;
+    window.scrollTo({ top, behavior: "smooth" });
+  }, [status]);
+
+  const unclear = result?.unclear || [];
+  const vague = useMemo(
+    () => unclear.map((point, index) => ({ ...point, index, id: `u-${index}` })).filter((p) => p.kind !== "gate"),
+    [unclear]
+  );
+
+  const marks = useMemo(() => {
+    const list = [];
+    (result?.confirmed || []).forEach((point, index) => {
+      if (point.span) list.push({ id: `c-${index}`, start: point.span[0], end: point.span[1], tone: "ok" });
+    });
+    vague.forEach((point) => {
+      if (point.span) list.push({ id: point.id, start: point.span[0], end: point.span[1], tone: "warn" });
+    });
+    return list;
+  }, [result, vague]);
+
+  const segments = useMemo(() => buildSegments(text, marks), [text, marks]);
+
+  const activeLabel = useMemo(() => {
+    if (!active || !result) return "";
+    if (active.startsWith("c-")) {
+      const point = result.confirmed[Number(active.slice(2))];
+      return point ? point.point : "";
+    }
+    const point = vague.find((item) => item.id === active);
+    return point ? point.point : "";
+  }, [active, result, vague]);
+
+  const focusMark = useCallback((id) => {
+    setActive(id);
+    const node = document.querySelector(`[data-mark="${id}"]`);
+    if (node) {
+      node.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, []);
+
+  function onSample(sample) {
+    setText(sample.text);
+    runReview(sample.text);
   }
 
+  function onClearAll() {
+    setText("");
+    setResult(null);
+    setSections([]);
+    setStatus("idle");
+    setError("");
+    setActive(null);
+    setChecked(new Set());
+  }
+
+  function toggleChecked(index) {
+    setChecked((current) => {
+      const next = new Set(current);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  }
+
+  const briefText = result
+    ? briefMarkdown({
+        title: result.brief_title,
+        sections,
+        questions: result.questions,
+        source: text,
+        meta: result.meta,
+      })
+    : "";
+
+  const multiLine = text.includes("\n");
+  const rejected = result?.rejected || [];
+  const gateRejected = unclear.filter((point) => point.kind === "gate");
+
   return (
-    <main>
-      <header>
-        <h1>BriefReady</h1>
-        <p className="sub">
-          Paste the message a client sent you. Get back what they actually confirmed,
-          what is too vague to build on, and what they never mentioned.
-        </p>
+    <div className="page">
+      <header className="topbar">
+        <a className="wordmark" href="#top">
+          <svg className="wordmark-mark" viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+            <rect x="1" y="1" width="18" height="18" rx="5" fill="#17181a" />
+            <path
+              d="M6 10.4l2.6 2.6L14.2 7.4"
+              fill="none"
+              stroke="#6fd3a6"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          BriefReady
+        </a>
+        <nav className="topnav" aria-label="About this page">
+          <a href="#how-it-works">How it works</a>
+          <a href="https://github.com/mohanarora3/briefready" target="_blank" rel="noreferrer">
+            Source
+          </a>
+        </nav>
       </header>
 
-      <section className="paste">
-        <textarea
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          placeholder={SAMPLE_TEXT}
-          rows={6}
-          aria-label="Client message"
-        />
-        <div className="row">
-          <button onClick={onReview} disabled={busy || !text.trim()}>
-            {busy ? "Reviewing..." : "Review"}
-          </button>
-          <button className="ghost" onClick={() => setText(SAMPLE_TEXT)}>
-            Use sample text
-          </button>
-        </div>
-      </section>
-
-      {sample && (
-        <p className="notice">
-          Showing bundled sample data: the API is not running, so nothing here came
-          from your text.
-        </p>
-      )}
-
-      {result && (
-        <>
-          <div className="groups">
-            <Group title="Confirmed" count={result.confirmed.length} tone="ok">
-              {result.confirmed.length === 0 && <p className="empty">Nothing yet.</p>}
-              <ul>
-                {result.confirmed.map((point, index) => (
-                  <li key={index}>
-                    <p className="point">{point.point}</p>
-                    <blockquote>{point.quote}</blockquote>
-                  </li>
-                ))}
-              </ul>
-            </Group>
-
-            <Group title="Unclear" count={result.unclear.length} tone="warn">
-              {result.unclear.length === 0 && <p className="empty">Nothing yet.</p>}
-              <ul>
-                {result.unclear.map((point, index) => (
-                  <li key={index}>
-                    <p className="point">{point.point}</p>
-                    <p className="reason">{point.reason}</p>
-                    {point.question && <p className="ask">Ask: {point.question}</p>}
-                  </li>
-                ))}
-              </ul>
-            </Group>
-
-            <Group title="Missing" count={result.missing.length} tone="bad">
-              {result.missing.length === 0 && <p className="empty">Nothing missing.</p>}
-              <ul>
-                {result.missing.map((item, index) => (
-                  <li key={index}>
-                    <p className="point">{item.item}</p>
-                  </li>
-                ))}
-              </ul>
-            </Group>
-          </div>
-
-          <section className="brief">
-            <h2>Brief</h2>
-            <p className="hint">Edit anything here before you send it.</p>
-            <textarea
-              value={brief}
-              onChange={(event) => setBrief(event.target.value)}
-              rows={10}
-              aria-label="Editable brief"
-            />
-          </section>
-
-          <section className="checklist">
-            <h2>Deliverables</h2>
-            <ul>
-              {result.deliverables.map((item, index) => (
-                <li key={index}>
-                  <label>
-                    <input type="checkbox" defaultChecked={item.status === "confirmed"} />
-                    <span>{item.item}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </section>
-
-          <section className="questions">
-            <h2>Questions to send</h2>
-            <ol>
-              {result.questions.map((question, index) => (
-                <li key={index}>{question}</li>
-              ))}
-            </ol>
-          </section>
-
-          <p className="meta">
-            Extractor: {result.meta.extractor} · {result.meta.claims_seen} claims seen,{" "}
-            {result.meta.claims_rejected} rejected by the quote check.
+      <main id="top">
+        <section className={`hero ${result ? "hero-compact" : ""}`}>
+          <p className="eyebrow">For the message a client sends before a project starts</p>
+          <h1>
+            A vague request in.
+            <br />
+            A brief you can defend out.
+          </h1>
+          <p className="lede">
+            Paste the message. BriefReady sorts it into what the client actually confirmed,
+            what is too vague to build on, and what they never mentioned, then drafts the
+            brief and the questions to send back. Every confirmed line is a quote from their
+            message, checked word for word.
           </p>
-        </>
-      )}
-    </main>
+        </section>
+
+        <Composer
+          text={text}
+          onChange={setText}
+          onReview={() => runReview()}
+          onSample={onSample}
+          onClear={onClearAll}
+          busy={status === "loading"}
+          error={status === "error" ? error : ""}
+        />
+
+        {status === "idle" && <EmptyState />}
+        {status === "loading" && <Skeleton />}
+
+        {status === "ready" && result && (
+          <div className="results" ref={resultsRef}>
+            <Summary
+              confirmed={result.confirmed.length}
+              unclear={vague.length}
+              missing={result.missing.length}
+              rejected={rejected.length}
+              onJumpToGate={() => {
+                const node = document.getElementById("gate-log");
+                if (node) node.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+            />
+
+            <div className="workbench">
+              <div className="rail">
+                <SourcePanel
+                  text={text}
+                  segments={segments}
+                  activeId={active}
+                  activeLabel={activeLabel}
+                  onSelect={setActive}
+                  onClear={() => setActive(null)}
+                  highlightCount={marks.length}
+                />
+                <QuestionsCard
+                  questions={result.questions}
+                  onCopy={() => copy("questions", questionsToText(result.questions))}
+                  copied={copied === "questions"}
+                />
+              </div>
+
+              <div className="groups">
+                <GroupColumn
+                  tone="ok"
+                  title="Confirmed"
+                  count={result.confirmed.length}
+                  hint="Said in the message, word for word"
+                  empty="Nothing in this message could be confirmed yet."
+                >
+                  {result.confirmed.map((point, index) => (
+                    <ConfirmedItem
+                      key={`c-${index}`}
+                      id={`c-${index}`}
+                      point={point.point}
+                      quote={point.quote}
+                      line={point.span && multiLine ? lineOf(text, point.span[0]) : null}
+                      active={active === `c-${index}`}
+                      onSelect={() => focusMark(`c-${index}`)}
+                    />
+                  ))}
+                </GroupColumn>
+
+                <GroupColumn
+                  tone="warn"
+                  title="Unclear"
+                  count={vague.length}
+                  hint="Said, but with no criterion to build or check against"
+                  empty="No untestable wording found."
+                >
+                  {vague.map((point) => (
+                    <UnclearItem
+                      key={point.id}
+                      point={point.point}
+                      reason={point.reason}
+                      question={point.question}
+                      active={active === point.id}
+                      onSelect={() => focusMark(point.id)}
+                      highlightable={Boolean(point.span)}
+                    />
+                  ))}
+                </GroupColumn>
+
+                <GroupColumn
+                  tone="bad"
+                  title="Missing"
+                  count={result.missing.length}
+                  hint="Never mentioned, from a fixed list of decisions a brief needs"
+                  empty="Every decision the brief needs is covered."
+                >
+                  {result.missing.map((item, index) => (
+                    <MissingItem key={`m-${index}`} item={item.item} question={item.question} />
+                  ))}
+                </GroupColumn>
+              </div>
+            </div>
+
+            <div className="panels">
+              <BriefCard
+                title={result.brief_title}
+                sections={sections}
+                onChange={(index, body) =>
+                  setSections((current) =>
+                    current.map((section, i) => (i === index ? { ...section, body } : section))
+                  )
+                }
+                onCopy={() => copy("brief", sectionsToText(sections))}
+                onDownload={() => downloadText("brief.md", briefText)}
+                copied={copied === "brief"}
+              />
+
+              <div className="panel-stack">
+                <ChecklistCard
+                  deliverables={result.deliverables}
+                  checked={checked}
+                  onToggle={toggleChecked}
+                />
+              </div>
+            </div>
+
+            <GatePanel
+              rejected={rejected}
+              rule={result.meta.quote_rule}
+              seen={result.meta.claims_seen}
+              rejectedFromUnclear={gateRejected.length}
+            />
+
+            <p className="footnote">
+              {result.meta.claims_seen} candidate claims were extracted from this message and
+              checked against it; {result.meta.claims_rejected} failed the quote check and are
+              listed above instead of being shown as confirmed.
+            </p>
+          </div>
+        )}
+
+        <section className="how" id="how-it-works">
+          <h2>How it works</h2>
+          <ol className="how-steps">
+            <li>
+              <span className="how-num">1</span>
+              <div>
+                <h3>Extract</h3>
+                <p>
+                  The message is split into claims, and each claim carries the exact span it
+                  came from.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span className="how-num">2</span>
+              <div>
+                <h3>Check</h3>
+                <p>
+                  Every span is compared against the pasted text with whitespace collapsed and
+                  case ignored. Nothing else is relaxed: a paraphrase, a dropped word or a
+                  swapped number fails.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span className="how-num">3</span>
+              <div>
+                <h3>Draft</h3>
+                <p>
+                  What survives becomes the brief, the deliverables checklist and the questions
+                  to send. What failed is shown with its reason, never quietly trusted.
+                </p>
+              </div>
+            </li>
+          </ol>
+          <p className="how-rule">
+            <strong>The rule.</strong> A point is confirmed only when its quote appears in the
+            pasted text word for word. That check runs in code, not in a prompt.
+          </p>
+        </section>
+
+        <footer className="footer">
+          <span>Built for We Code Coders Round 2.</span>
+          <span>Nothing is sent to the client. Everything stays in this page.</span>
+          <a href="https://github.com/mohanarora3/briefready" target="_blank" rel="noreferrer">
+            github.com/mohanarora3/briefready
+          </a>
+        </footer>
+      </main>
+
+      <Toast message={copied === "questions" ? "Questions copied" : copied === "brief" ? "Brief copied" : ""} />
+    </div>
   );
 }
