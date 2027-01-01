@@ -352,8 +352,9 @@ def _attempt(system: str, user: str, budget: float) -> str:
             except Exception as problem:
                 last = problem
                 if not _retryable(problem):
-                    return_value = None  # noqa: F841 - break out below
-                    break
+                    # A 400, 401, 404 or 410 is the provider's answer, not a hiccup:
+                    # trying another model with the same bad request wastes the budget.
+                    raise
                 time.sleep(min(1.0 * (2**attempt), max(0.0, deadline - time.time())))
         if time.time() > deadline:
             break
