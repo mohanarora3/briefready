@@ -31,17 +31,19 @@ import hashlib
 import json
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 
 import httpx
 
 from .verify import Candidate
 
 MAX_CLAIMS = 40
-TIMEOUT_SECONDS = 12.0
+TIMEOUT_SECONDS = 10.0
 # Total time one call may spend trying, across models and retries. A page that
 # waits two minutes for a check is worse than a page that says the check did not
 # run, so the whole attempt is on a clock.
-CALL_BUDGET_SECONDS = 12.0
+CALL_BUDGET_SECONDS = 10.0
 CACHE_TTL_SECONDS = 1800.0
 CACHE_MAX_ENTRIES = 128
 
@@ -327,6 +329,30 @@ def _one_completion(
         response = httpx.post(url, headers=headers, json=body, timeout=_timeout_for(budget))
     response.raise_for_status()
     return response.json()["choices"][0]["message"]["content"]
+
+
+def _attempt(system: str, user: str, budget: float) -> str:
+    """The provider attempts themselves, bounded by a deadline."""
+    config = settings()
+    key = _key()
+    deadline = time.time() + budget
+    last: Exception | None = None
+    for model in _model_candidates(config):
+        for attempt in range(2):
+            remaining = deadline - time.time()
+            if remaining <= 0.5:
+                break
+            try:
+                return _one_completion(config, key, model, system, user, budget=remaining)
+            except Exception as problem:
+                last = problem
+                if not _retryable(problem):
+                    return_value = None  # noqa: F841 - break out below
+                    break
+                time.sleep(min(1.0 * (2**attempt), max(0.0, deadline - time.time())))
+        if time.time() > deadline:
+            break
+    raise last if last else RuntimeError("the call ran out of time")
 
 
 def _raw_completion(system: str, user: str, budget: float | None = None) -> str:
