@@ -39,7 +39,7 @@ import httpx
 from .verify import Candidate
 
 MAX_CLAIMS = 40
-TIMEOUT_SECONDS = 8.0
+TIMEOUT_SECONDS = 6.0
 # Total time one call may spend trying, across models and retries. A page that
 # waits two minutes for a check is worse than a page that says the check did not
 # run, so the whole attempt is on a clock.

@@ -108,10 +108,11 @@ was skipped and why.
 
 One provider call covers both checks, and the call is built to survive a free
 tier: an answer is cached on the exact prompt for half an hour, a 429, 529 or
-timeout is retried with backoff, a model that keeps failing hands over to a second
-model on the same provider, and the whole attempt runs on a 9-second clock, so a
-review answers inside about 25 seconds even when the provider is slow, and falls
-back to the rules engine rather than waiting. A
+timeout is retried with backoff, a each model is tried once and a busy one is
+stepped past rather than waited on, and the whole attempt runs on an 18-second
+clock with a 6-second wait per model. A review answers in about 12 to 18 seconds
+when the provider is healthy and never past about 25 when it is not, falling back
+to the rules engine instead of waiting. A
 repeated demo message therefore costs nothing and never waits.
 
 ## Answers that do not count
