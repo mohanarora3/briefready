@@ -51,7 +51,7 @@ CACHE_MAX_ENTRIES = 128
 # overloaded or rate limited. Same API, same key, so a 429 on one is often not a
 # 429 on another, and a demo does not have to wait out a bad minute.
 FALLBACK_MODELS = {
-    "openai": ("nvidia/nemotron-3.5-lightning-30b-a3b",),
+    "openai": ("qwen/qwen4-35b-a3b", "z-ai/glm-5.3-flash"),
     "gemini": ("gemini-2.5-flash",),
 }
 
@@ -75,8 +75,10 @@ DEFAULT_BASE_URL = {
 DEFAULT_MODEL = {
     "gemini": "gemini-2.0-flash",
     # NVIDIA NIM's own catalogue moves: this id is current as of January 2027 and
-    # BRIEFREADY_MODEL overrides it without a code change.
-    "openai": "qwen/qwen4-35b-a3b",
+    # BRIEFREADY_MODEL overrides it without a code change. A small, fast model is
+    # the default because extraction is a short structured task and the page is
+    # waiting; the bigger model is the fallback when this one is busy.
+    "openai": "nvidia/nemotron-3.5-lightning-30b-a3b",
 }
 
 SYSTEM_PROMPT = (
