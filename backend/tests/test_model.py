@@ -114,6 +114,7 @@ def test_an_overloaded_provider_is_retried(monkeypatch):
     monkeypatch.setenv("BRIEFREADY_API_KEY", "nvapi-not-a-real-key")
     monkeypatch.setattr(model_module, "_one_completion", flaky)
     monkeypatch.setattr(model_module.time, "sleep", lambda seconds: None)
+    model_module._CACHE.clear()
     claims, extractor, note = model_module.extract_claims("It has five pages.")
     assert claims
     assert calls["n"] == 3
@@ -136,6 +137,7 @@ def test_a_bad_request_is_not_retried(monkeypatch):
     monkeypatch.setenv("BRIEFREADY_API_KEY", "nvapi-not-a-real-key")
     monkeypatch.setattr(model_module, "_one_completion", rejected)
     monkeypatch.setattr(model_module.time, "sleep", lambda seconds: None)
+    model_module._CACHE.clear()
     claims, extractor, note = model_module.extract_claims("It has five pages.")
     assert claims is None
     # A rejected request is not retried on the same model; at most each model is
