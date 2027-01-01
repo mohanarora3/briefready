@@ -169,7 +169,15 @@ def _call_gemini(config: dict, key: str, text: str) -> str:
 
 
 def _call_openai(config: dict, key: str, text: str) -> str:
+    """Any OpenAI-compatible chat endpoint.
+
+    ``response_format`` is asked for first, because it is the most reliable way
+    to get JSON back. Not every compatible endpoint supports it, and one that
+    does not answers 400 rather than ignoring it, so a 4xx is retried once
+    without it. The prompt already demands JSON either way.
+    """
     url = f"{config['base_url']}/chat/completions"
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     body = {
         "model": config["model"],
         "temperature": 0,
@@ -179,15 +187,29 @@ def _call_openai(config: dict, key: str, text: str) -> str:
         ],
         "response_format": {"type": "json_object"},
     }
-    response = httpx.post(
-        url,
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        json=body,
-        timeout=TIMEOUT_SECONDS,
-    )
+    response = httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_SECONDS)
+    if response.status_code in (400, 422):
+        body.pop("response_format", None)
+        response = httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_SECONDS)
     response.raise_for_status()
     data = response.json()
     return data["choices"][0]["message"]["content"]
+
+
+def _failure_detail(problem: Exception) -> str:
+    """A short, safe description of a failed call: status and the provider's line.
+
+    The provider's own error text is the only way to tell a wrong model name from
+    a rejected request body without the key, and it never contains the key.
+    """
+    status = getattr(getattr(problem, "response", None), "status_code", None)
+    if status is None:
+        return type(problem).__name__
+    try:
+        body = problem.response.text.strip().replace("\n", " ")
+    except Exception:
+        body = ""
+    return f"HTTP {status}: {body[:160]}" if body else f"HTTP {status}"
 
 
 def extract_claims(text: str) -> tuple[list[Candidate] | None, str, str]:
@@ -209,11 +231,11 @@ def extract_claims(text: str) -> tuple[list[Candidate] | None, str, str]:
             config, key, text
         )
     except Exception as problem:  # a provider outage must never break the page
-        reason = type(problem).__name__
+        detail = _failure_detail(problem)
         return (
             None,
             "stub",
-            f"The model call failed ({reason}), so the deterministic extractor ran.",
+            f"The model call failed ({detail}), so the deterministic extractor ran.",
         )
 
     claims = _parse_claims(raw)
