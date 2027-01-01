@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 
 import httpx
 
@@ -262,10 +263,20 @@ def call_json(system: str, user: str) -> tuple[dict | None, str]:
     """
     if not available():
         return None, "No model key is set, so this check was skipped."
-    try:
-        raw = _raw_completion(system, user)
-    except Exception as problem:
-        return None, f"The check did not run ({_failure_detail(problem)})."
+
+    # One retry: a free provider tier answers 429 or times out under load, and a
+    # check that silently disappears is worse than one that costs a second try.
+    last: Exception | None = None
+    for attempt in range(2):
+        try:
+            raw = _raw_completion(system, user)
+            break
+        except Exception as problem:
+            last = problem
+            if attempt == 0:
+                time.sleep(1.5)
+    else:
+        return None, f"The check did not run ({_failure_detail(last) if last else 'unknown error'})."
     try:
         payload = json.loads(_strip_fences(raw))
     except (ValueError, TypeError):
