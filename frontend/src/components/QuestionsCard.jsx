@@ -1,13 +1,26 @@
 import React from "react";
 
+const PRIORITIES = [
+  { key: "critical", label: "Critical", hint: "Development cannot start safely without these" },
+  { key: "important", label: "Important", hint: "These change what gets built, or how much work it is" },
+  { key: "optional", label: "Optional", hint: "Worth asking, not blocking" },
+];
+
 export default function QuestionsCard({ questions, onCopy, copied }) {
+  const details = questions || [];
+  const total = details.length;
+
   return (
     <section className="card questions" aria-label="Questions to send the client">
       <header className="card-head">
         <div>
-          <h2>Questions to send</h2>
+          <h2>
+            Questions to send
+            <span className="count">{total}</span>
+          </h2>
           <p className="card-hint">
-            One per gap. Answering these is what turns the message into a brief.
+            One per gap, sorted by priority, each with the line that says why it matters.
+            Answering these is what turns the message into a brief.
           </p>
         </div>
         <div className="card-actions">
@@ -16,11 +29,28 @@ export default function QuestionsCard({ questions, onCopy, copied }) {
           </button>
         </div>
       </header>
-      <ol>
-        {questions.map((question, index) => (
-          <li key={`${question}-${index}`}>{question}</li>
-        ))}
-      </ol>
+
+      {PRIORITIES.map((priority) => {
+        const items = details.filter((question) => question.priority === priority.key);
+        if (!items.length) return null;
+        return (
+          <div key={priority.key} className="question-group">
+            <h3 className="question-group-head">
+              <span className={`prio prio-${priority.key}`}>{priority.label}</span>
+              <span className="count">{items.length}</span>
+              <span className="question-group-hint">{priority.hint}</span>
+            </h3>
+            <ol className="question-list">
+              {items.map((question) => (
+                <li key={question.id}>
+                  <span className="question-text">{question.question}</span>
+                  <span className="question-why">{question.why}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+        );
+      })}
     </section>
   );
 }

@@ -1,0 +1,163 @@
+"""Scope comparison: the agreed brief against a later client request.
+
+A second request after the agreement is one of three things, and the difference
+matters:
+
+* **already agreed** - the line repeats the original message word for word. It
+  is not new work, and nobody should be charged for it.
+* **changed** - it rewrites something that was agreed. The original sentence is
+  shown next to it, because that is the line it would replace.
+* **new** - nothing in the original agreement covers it. It is new work and it
+  needs the client's written approval before it goes into the brief.
+
+Both sides use the same gate as the review: a line is only treated as evidence
+when its quote appears in the text word for word. Nothing here guesses whether a
+change is expensive - it says what changed, and leaves the price to the person
+quoting the work.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .extract_stub import split_sentences
+from .locate import span_or_none
+from .schema import ScopeCounts, ScopeItem, ScopeReport
+from .verify import verify_quote
+
+RULE = (
+    "Every line below is a quote from the new request, checked against it word for "
+    "word. A line that repeats the original agreement exactly is marked already "
+    "agreed; a line nothing in the agreement covers is marked new."
+)
+
+_WORDS = re.compile(r"[a-z0-9']+")
+
+_STOPWORDS = set(
+    """a an and are as at be been before but by can could do does for from had has have
+    i if in into is it its just me more my no not of on or our out please should so some
+    than that the their them then there these they this to up us was we were what when
+    where which who will with would you your also very now need wants want like""".split()
+)
+
+
+def _content_words(text: str) -> set[str]:
+    return {
+        word for word in _WORDS.findall((text or "").casefold())
+        if len(word) > 2 and word not in _STOPWORDS
+    }
+
+
+_CLAUSE_SPLIT = re.compile(r"\s*(?:;|,\s*and\s+|\s+and\s+)\s*", re.IGNORECASE)
+
+
+def _clauses(sentence: str) -> list[str]:
+    """Split one sentence into the separate requests inside it.
+
+    "Add an admin dashboard and make it eight pages instead of five" is two
+    requests, and only one of them is new work. Each part stays a verbatim slice
+    of the request, so the gate can still check it.
+    """
+    parts = [part.strip(" ,.;") for part in _CLAUSE_SPLIT.split(sentence)]
+    parts = [part for part in parts if len(part.split()) >= 4]
+    return parts or [sentence]
+
+
+def _overlap(candidate: set[str], original: set[str]) -> tuple[float, int]:
+    shared = candidate & original
+    if not candidate:
+        return 0.0, 0
+    return len(shared) / len(candidate), len(shared)
+
+
+def compare_scope(original: str, request: str) -> ScopeReport:
+    """Classify every line of the later request against the original agreement."""
+    original_sentences = split_sentences(original)
+    original_words = [(sentence, _content_words(sentence)) for sentence in original_sentences]
+
+    items: list[ScopeItem] = []
+    counts = ScopeCounts()
+
+    sentences = [
+        clause for sentence in split_sentences(request) for clause in _clauses(sentence)
+    ]
+    for index, sentence in enumerate(sentences):
+        item_id = f"scope-{index + 1}"
+        quote_check = verify_quote(request, sentence)
+        if not quote_check.ok:
+            items.append(
+                ScopeItem(
+                    id=item_id,
+                    text=sentence,
+                    quote=sentence,
+                    span=span_or_none(request, sentence),
+                    status="unverified",
+                    reason="This line is too short to check as a quote, so it is not counted either way.",
+                )
+            )
+            counts.unverified += 1
+            continue
+
+        if verify_quote(original, sentence).ok:
+            items.append(
+                ScopeItem(
+                    id=item_id,
+                    text=sentence,
+                    quote=sentence,
+                    span=span_or_none(request, sentence),
+                    status="already_agreed",
+                    reason="Word for word in the message the brief was built from, so it is not new work.",
+                )
+            )
+            counts.already_agreed += 1
+            continue
+
+        words = _content_words(sentence)
+        best_sentence = ""
+        best_ratio = 0.0
+        best_shared = 0
+        for original_sentence, original_set in original_words:
+            ratio, shared = _overlap(words, original_set)
+            if ratio > best_ratio:
+                best_ratio, best_shared, best_sentence = ratio, shared, original_sentence
+
+        if best_ratio >= 0.34 and best_shared >= 2:
+            items.append(
+                ScopeItem(
+                    id=item_id,
+                    text=sentence,
+                    quote=sentence,
+                    span=span_or_none(request, sentence),
+                    status="changed",
+                    against=best_sentence,
+                    against_span=span_or_none(original, best_sentence),
+                    reason="It rewrites something already agreed, so the brief line it replaces has to be agreed again.",
+                    needs_approval=True,
+                )
+            )
+            counts.changed += 1
+            continue
+
+        items.append(
+            ScopeItem(
+                id=item_id,
+                text=sentence,
+                quote=sentence,
+                span=span_or_none(request, sentence),
+                status="new",
+                reason="Nothing in the original agreement covers this, so it is new work.",
+                needs_approval=True,
+            )
+        )
+        counts.new += 1
+
+    counts.needs_approval = counts.changed + counts.new
+    summary = (
+        f"{counts.new} new, {counts.changed} changed, {counts.already_agreed} already agreed. "
+        f"{counts.needs_approval} of these need the client's written approval before they "
+        "join the brief."
+    )
+    if counts.unverified:
+        summary += f" {counts.unverified} line(s) were too short to check."
+
+    return ScopeReport(items=items, counts=counts, summary=summary, rule=RULE)

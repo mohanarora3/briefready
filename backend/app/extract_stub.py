@@ -190,27 +190,50 @@ def _vague_terms_in(sentence: str) -> list[tuple[str, str]]:
     return hits
 
 
-def vague_points(text: str) -> list[tuple[str, str, str]]:
-    """Sentences with untestable wording, as (point, reason, question)."""
-    points: list[tuple[str, str, str]] = []
+def vague_points_detailed(text: str) -> list[tuple[str, str, str, list[str]]]:
+    """Sentences with untestable wording, as (point, reason, question, terms).
+
+    The terms are kept so the interface can say why this sentence matters
+    without parsing them back out of the reason.
+    """
+    points: list[tuple[str, str, str, list[str]]] = []
     for sentence in split_sentences(text):
         hits = _vague_terms_in(sentence)
         if not hits:
             continue
-        terms = ", ".join(f'"{term}"' for term, _ in hits)
-        reason = f"{terms} cannot be tested: there is no criterion to build or check against."
+        terms = [term for term, _ in hits]
+        quoted = ", ".join(f'"{term}"' for term in terms)
+        reason = f"{quoted} cannot be tested: there is no criterion to build or check against."
         question = hits[0][1]
         if len(hits) > 1:
             question = " ".join(q for _, q in hits)
-        points.append((sentence, reason, question))
+        points.append((sentence, reason, question, terms))
     return points
+
+
+def vague_points(text: str) -> list[tuple[str, str, str]]:
+    """Sentences with untestable wording, as (point, reason, question)."""
+    return [(point, reason, question) for point, reason, question, _ in vague_points_detailed(text)]
+
+
+def mentions(text: str, keyword: str) -> bool:
+    """Whether a keyword is mentioned, matched from a word boundary.
+
+    A plain substring test is wrong for short keywords: "rs" is inside
+    "ourselves" and "pay" is inside "paypal". Matching from a word boundary keeps
+    "accessib" working as a prefix for "accessibility" while stopping "rs" from
+    closing the budget decision by accident.
+    """
+    stripped = (keyword or "").strip()
+    if not stripped:
+        return False
+    return bool(re.search(r"(?<![\w-])" + re.escape(stripped), (text or "").casefold()))
 
 
 def missing_decisions(text: str) -> list[tuple[str, str]]:
     """Checklist items the text never addresses, as (label, question)."""
-    lowered = (text or "").casefold()
     missing: list[tuple[str, str]] = []
     for label, keywords, question in DECISION_CHECKLIST:
-        if not any(keyword in lowered for keyword in keywords):
+        if not any(mentions(text, keyword) for keyword in keywords):
             missing.append((label, question))
     return missing

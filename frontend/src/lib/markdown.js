@@ -29,7 +29,12 @@ export function sectionsToText(sections) {
 }
 
 export function questionsToText(questions) {
-  return questions.map((question, index) => `${index + 1}. ${question}`).join("\n");
+  return questions
+    .map((question, index) => {
+      if (typeof question === "string") return `${index + 1}. ${question}`;
+      return `${index + 1}. [${question.priority.toUpperCase()}] ${question.question}`;
+    })
+    .join("\n");
 }
 
 export function downloadText(filename, text) {

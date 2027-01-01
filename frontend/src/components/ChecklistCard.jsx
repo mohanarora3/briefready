@@ -8,7 +8,8 @@ export default function ChecklistCard({ deliverables, checked, onToggle }) {
         <div>
           <h2>Deliverables</h2>
           <p className="card-hint">
-            {done} of {deliverables.length} settled. Items still to be decided are marked.
+            {done} of {deliverables.length} settled. Each line says whether it came from a quote
+            or from a decision nobody made.
           </p>
         </div>
       </header>
@@ -22,7 +23,11 @@ export default function ChecklistCard({ deliverables, checked, onToggle }) {
                 onChange={() => onToggle(index)}
               />
               <span className="check-text">{item.item}</span>
-              {item.status === "unconfirmed" && <span className="tag tag-warn">to decide</span>}
+              {item.status === "unconfirmed" ? (
+                <span className="tag tag-warn">to decide</span>
+              ) : (
+                <span className="tag tag-ok">from the message</span>
+              )}
             </label>
           </li>
         ))}

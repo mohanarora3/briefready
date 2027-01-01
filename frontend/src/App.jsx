@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { review } from "./api.js";
+import { compareScope, foldAnswers, review } from "./api.js";
 import { SAMPLES } from "./samples.js";
 import { buildSegments, lineOf } from "./lib/highlight.js";
 import { briefMarkdown, downloadText, questionsToText, sectionsToText } from "./lib/markdown.js";
@@ -16,6 +16,11 @@ import GatePanel from "./components/GatePanel.jsx";
 import EmptyState from "./components/EmptyState.jsx";
 import Skeleton from "./components/Skeleton.jsx";
 import Toast from "./components/Toast.jsx";
+import ReadinessCard from "./components/ReadinessCard.jsx";
+import AcceptanceCard from "./components/AcceptanceCard.jsx";
+import TracePanel from "./components/TracePanel.jsx";
+import AnswersCard from "./components/AnswersCard.jsx";
+import ScopeCard from "./components/ScopeCard.jsx";
 
 export default function App() {
   const [text, setText] = useState("");
@@ -25,10 +30,19 @@ export default function App() {
   const [sections, setSections] = useState([]);
   const [checked, setChecked] = useState(() => new Set());
   const [active, setActive] = useState(null);
+  const [answersText, setAnswersText] = useState("");
+  const [answersState, setAnswersState] = useState("idle");
+  const [answersResult, setAnswersResult] = useState(null);
+  const [answersError, setAnswersError] = useState("");
+  const [scopeText, setScopeText] = useState("");
+  const [scopeState, setScopeState] = useState("idle");
+  const [scopeReport, setScopeReport] = useState(null);
+  const [scopeError, setScopeError] = useState("");
   const { copied, copy } = useCopy();
 
   const resultsRef = useRef(null);
   const requestRef = useRef(null);
+  const openedRef = useRef(false);
 
   const runReview = useCallback(
     async (input) => {
@@ -51,6 +65,14 @@ export default function App() {
               .filter((index) => index >= 0)
           )
         );
+        setAnswersText("");
+        setAnswersState("idle");
+        setAnswersResult(null);
+        setAnswersError("");
+        setScopeText("");
+        setScopeState("idle");
+        setScopeReport(null);
+        setScopeError("");
         setStatus("ready");
       } catch (problem) {
         if (problem.name === "AbortError") return;
@@ -63,6 +85,19 @@ export default function App() {
     },
     [text]
   );
+
+  // A link can open a sample directly (?sample=bakery), so a demo does not
+  // depend on someone finding the right button first.
+  useEffect(() => {
+    if (openedRef.current) return;
+    openedRef.current = true;
+    const wanted = new URLSearchParams(window.location.search).get("sample");
+    if (!wanted) return;
+    const sample = SAMPLES.find((item) => item.id === wanted);
+    if (!sample) return;
+    setText(sample.text);
+    runReview(sample.text);
+  }, [runReview]);
 
   useEffect(() => {
     if (status !== "ready") return;
@@ -122,6 +157,51 @@ export default function App() {
     setError("");
     setActive(null);
     setChecked(new Set());
+    setAnswersText("");
+    setAnswersState("idle");
+    setAnswersResult(null);
+    setAnswersError("");
+    setScopeText("");
+    setScopeState("idle");
+    setScopeReport(null);
+    setScopeError("");
+  }
+
+  async function onFoldAnswers() {
+    const reply = answersText.trim();
+    if (!reply || !result) return;
+    setAnswersState("loading");
+    setAnswersError("");
+    try {
+      const data = await foldAnswers(text, reply);
+      setAnswersResult(data);
+      setSections(data.brief_sections.map((section) => ({ ...section })));
+      setChecked(new Set());
+      setAnswersState("ready");
+    } catch (problem) {
+      setAnswersState("error");
+      setAnswersError(problem.message || "The reply could not be folded in. Try again.");
+    }
+  }
+
+  async function onCompareScope() {
+    const request = scopeText.trim();
+    if (!request) return;
+    setScopeState("loading");
+    setScopeError("");
+    try {
+      const data = await compareScope(text, request);
+      setScopeReport(data);
+      setScopeState("ready");
+    } catch (problem) {
+      setScopeState("error");
+      setScopeError(problem.message || "The comparison did not run. Try again.");
+    }
+  }
+
+  function focusConfirmed(id) {
+    const index = (result?.confirmed || []).findIndex((point) => point.id === id);
+    if (index >= 0) focusMark(`c-${index}`);
   }
 
   function toggleChecked(index) {
@@ -184,7 +264,10 @@ export default function App() {
             Paste the message. BriefReady sorts it into what the client actually confirmed,
             what is too vague to build on, and what they never mentioned, then drafts the
             brief and the questions to send back. Every confirmed line is a quote from their
-            message, checked word for word.
+            message, checked word for word. It scores how ready the brief is from a rubric you
+            can read, ranks each question by priority, turns every confirmed requirement into
+            acceptance criteria you can test, and traces each line back to the sentence or the
+            gap it came from.
           </p>
         </section>
 
@@ -214,6 +297,8 @@ export default function App() {
               }}
             />
 
+            <ReadinessCard readiness={result.readiness} />
+
             <div className="workbench">
               <div className="rail">
                 <SourcePanel
@@ -226,8 +311,8 @@ export default function App() {
                   highlightCount={marks.length}
                 />
                 <QuestionsCard
-                  questions={result.questions}
-                  onCopy={() => copy("questions", questionsToText(result.questions))}
+                  questions={result.question_details}
+                  onCopy={() => copy("questions", questionsToText(result.question_details))}
                   copied={copied === "questions"}
                 />
               </div>
@@ -310,6 +395,29 @@ export default function App() {
               </div>
             </div>
 
+            <TracePanel trace={result.trace} onSelect={(item) => focusConfirmed(item.id)} />
+
+            <AcceptanceCard acceptance={result.acceptance} onSelect={focusConfirmed} />
+
+            <AnswersCard
+              value={answersText}
+              onChange={setAnswersText}
+              onSubmit={onFoldAnswers}
+              state={answersState}
+              result={answersResult}
+              error={answersError}
+              scoreBefore={result.readiness?.score ?? 0}
+            />
+
+            <ScopeCard
+              value={scopeText}
+              onChange={setScopeText}
+              onCompare={onCompareScope}
+              state={scopeState}
+              report={scopeReport}
+              error={scopeError}
+            />
+
             <GatePanel
               rejected={rejected}
               rule={result.meta.quote_rule}
@@ -356,6 +464,18 @@ export default function App() {
                 <p>
                   What survives becomes the brief, the deliverables checklist and the questions
                   to send. What failed is shown with its reason, never quietly trusted.
+                </p>
+              </div>
+            </li>
+            <li>
+              <span className="how-num">4</span>
+              <div>
+                <h3>Score and check</h3>
+                <p>
+                  The brief gets a readiness score from a rubric you can read, every question a
+                  priority and a reason, every requirement proposed acceptance criteria and a
+                  source. A later request is compared with what was agreed, and the client&rsquo;s
+                  reply is folded back in with the sentence that settles each decision.
                 </p>
               </div>
             </li>
