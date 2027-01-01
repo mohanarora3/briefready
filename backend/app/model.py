@@ -54,7 +54,9 @@ DEFAULT_BASE_URL = {
 
 DEFAULT_MODEL = {
     "gemini": "gemini-2.0-flash",
-    "openai": "meta/llama-3.3-70b-instruct",
+    # NVIDIA NIM's own catalogue moves: this id is current as of January 2027 and
+    # BRIEFREADY_MODEL overrides it without a code change.
+    "openai": "qwen/qwen4-35b-a3b",
 }
 
 SYSTEM_PROMPT = (
