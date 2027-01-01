@@ -193,3 +193,27 @@ def test_answers_parsing_drops_verdicts_it_cannot_use(monkeypatch):
     verdicts, note = check_answers([("budget", "60000"), ("dates", "soon")])
     assert verdicts == {0: ("settled", "")}
     assert note == ""
+
+
+def test_a_slow_model_skips_the_second_call(monkeypatch):
+    """A provider that is already slow does not get a second chance to be slow."""
+    import time as time_module
+
+    from app.extract_stub import candidates as stub_candidates
+
+    def slow_extraction(text):
+        time_module.sleep(0)
+        return stub_candidates(text), "model:test/slow", "The model proposed the claims."
+
+    monkeypatch.setattr(pipeline_module, "extract_claims", slow_extraction)
+    monkeypatch.setattr(pipeline_module, "SLOW_EXTRACTION_SECONDS", -1.0)
+    called = {"n": 0}
+
+    def must_not_run(claims):
+        called["n"] += 1
+        return {}, [], ""
+
+    monkeypatch.setattr(pipeline_module, "check_claims", must_not_run)
+    body = pipeline_module.review_text(BAKERY)
+    assert called["n"] == 0
+    assert "skipped" in body.meta.support_note.lower()

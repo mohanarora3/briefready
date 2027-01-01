@@ -19,6 +19,7 @@ answers. Everything added here reads its output.
 from __future__ import annotations
 
 import re
+import time
 
 from .criteria import PROPOSED_LABEL, acceptance_criteria
 from .extract_stub import (
@@ -65,6 +66,10 @@ GATE_QUESTIONS = {
     "not_in_source": 'Which sentence in your message says this, word for word: "{point}"?',
 }
 
+# Above this, the provider is slow enough that a second call would cost the page
+# more than the check is worth.
+SLOW_EXTRACTION_SECONDS = 4.0
+
 QUOTE_RULE = (
     "A point is confirmed only when its quote appears in the pasted text word "
     "for word (whitespace and letter case ignored). Anything else is unclear."
@@ -77,7 +82,9 @@ def _slug(label: str) -> str:
 
 def review_text(text: str) -> ReviewResponse:
     """Everything the review endpoint returns, from one block of pasted text."""
+    started = time.time()
     claims, extractor, note = extract_claims(text)
+    extraction_seconds = time.time() - started
     if claims is None:
         claims = stub_candidates(text)
         extractor = "stub"
@@ -119,6 +126,14 @@ def review_text(text: str) -> ReviewResponse:
             {},
             [],
             "The model did not run for extraction, so the claim check was skipped.",
+        )
+    elif extraction_seconds > SLOW_EXTRACTION_SECONDS:
+        # The provider is struggling. One more call would double a wait the reader
+        # is already feeling, so the gate's verdict stands and the page answers.
+        verdicts, contradictions_raw, support_note = (
+            {},
+            [],
+            "The model took a while, so the claim check was skipped to keep the page quick.",
         )
     else:
         verdicts, contradictions_raw, support_note = check_claims(
