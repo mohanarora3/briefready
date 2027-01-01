@@ -164,3 +164,8 @@ def test_a_real_page_count_still_closes_pages():
 def test_a_named_date_still_closes_dates():
     for text in ("Launch 15 March.", "We want it live before Diwali.", "The deadline is 20 January."):
         assert "dates" not in dict(missing_decisions(text)), text
+
+
+def test_paying_for_something_does_not_close_the_budget():
+    gaps = dict(missing_decisions("Hosting is on the account we already pay for."))
+    assert "budget" in gaps

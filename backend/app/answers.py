@@ -49,9 +49,11 @@ ANSWER_KEYWORDS: dict[str, tuple[str, ...]] = {
         "acceptance", "handover", "done means", "finished means", "final version",
         "complete when",
     ),
+    # "pay" and "$" are deliberately absent: "we already pay for the domain" is a
+    # hosting answer, not a budget, and a loose word here closes a gap wrongly.
     "budget": (
-        "budget", "rupees", "inr", "rs", "usd", "$", "cost", "price", "quote",
-        "lakh", "pay",
+        "budget", "rupees", "inr", "lakh", "cost", "price", "quote", "amount",
+        "per month", "per year", "retainer",
     ),
     "revisions": (
         "revision", "revisions", "feedback round", "iterations", "rounds of changes",

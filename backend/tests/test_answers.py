@@ -86,3 +86,11 @@ def test_the_sentences_that_answered_questions_are_not_new_requests():
     answers = {item.answer.strip(" .") for item in report.resolutions}
     for item in report.new_requests:
         assert item.text.strip(" .") not in answers
+
+
+def test_a_hosting_answer_does_not_close_the_budget():
+    """'we already pay for' is about hosting, not about money set aside."""
+    report = fold_answers(BAKERY, "Hosting is on the GoDaddy account we already pay for.")
+    decisions = {item.decision for item in report.resolutions}
+    assert "hosting and domain" in decisions
+    assert "budget" not in decisions

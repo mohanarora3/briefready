@@ -287,7 +287,7 @@ WEAK_KEYWORDS: dict[str, tuple[str, ...]] = {
     "pages and screens": ("layout", "screen", "screens", "dashboard"),
     "dates": ("launch", "date", "week", "month", "before", "by", "go live", "live"),
     "accessibility": ("keyboard", "alt text"),
-    "budget": ("quote", "pay", "cost"),
+    "budget": ("quote", "pay", "cost", "price"),
     "features": ("form", "reviews", "newsletter", "blog"),
 }
 
