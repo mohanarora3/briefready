@@ -214,6 +214,67 @@ def _failure_detail(problem: Exception) -> str:
     return f"HTTP {status}: {body[:160]}" if body else f"HTTP {status}"
 
 
+def _raw_completion(system: str, user: str) -> str:
+    """One completion from whichever provider is configured."""
+    config = settings()
+    key = _key()
+    if config["provider"] == "gemini":
+        url = f"{config['base_url']}/models/{config['model']}:generateContent"
+        body = {
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
+            "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
+        }
+        response = httpx.post(url, params={"key": key}, json=body, timeout=TIMEOUT_SECONDS)
+        response.raise_for_status()
+        return response.json()["candidates"][0]["content"]["parts"][0]["text"]
+
+    url = f"{config['base_url']}/chat/completions"
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    body = {
+        "model": config["model"],
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user},
+        ],
+        "response_format": {"type": "json_object"},
+    }
+    response = httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_SECONDS)
+    if response.status_code in (400, 422):
+        body.pop("response_format", None)
+        response = httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_SECONDS)
+    response.raise_for_status()
+    return response.json()["choices"][0]["message"]["content"]
+
+
+def available() -> bool:
+    """Whether a model is configured at all."""
+    return bool(_key())
+
+
+def call_json(system: str, user: str) -> tuple[dict | None, str]:
+    """Ask the configured model for one JSON object.
+
+    Returns ``(payload, note)``. ``payload`` is None when no model is configured
+    or the call failed, and the note says which, so the caller can carry on
+    without the model and tell the reader it did.
+    """
+    if not available():
+        return None, "No model key is set, so this check was skipped."
+    try:
+        raw = _raw_completion(system, user)
+    except Exception as problem:
+        return None, f"The check did not run ({_failure_detail(problem)})."
+    try:
+        payload = json.loads(_strip_fences(raw))
+    except (ValueError, TypeError):
+        return None, "The check's reply was not JSON, so it was skipped."
+    if not isinstance(payload, dict):
+        return None, "The check's reply was not a JSON object, so it was skipped."
+    return payload, ""
+
+
 def extract_claims(text: str) -> tuple[list[Candidate] | None, str, str]:
     """Propose claims with the configured model.
 
@@ -229,9 +290,7 @@ def extract_claims(text: str) -> tuple[list[Candidate] | None, str, str]:
         return None, "stub", "Nothing to read, so the deterministic extractor ran."
 
     try:
-        raw = _call_gemini(config, key, text) if config["provider"] == "gemini" else _call_openai(
-            config, key, text
-        )
+        raw = _raw_completion(SYSTEM_PROMPT, USER_PROMPT.format(text=text))
     except Exception as problem:  # a provider outage must never break the page
         detail = _failure_detail(problem)
         return (

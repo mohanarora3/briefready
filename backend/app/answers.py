@@ -24,6 +24,7 @@ from .schema import (
     TraceItem,
 )
 from .scope import compare_scope
+from .support import check_answers
 from .verify import verify_quote
 
 # The words that count as an answer to each decision. Deliberately narrower than
@@ -67,6 +68,40 @@ ANSWER_KEYWORDS: dict[str, tuple[str, ...]] = {
 }
 
 
+# Words that postpone a decision. A sentence that matches a decision's topic but
+# only promises an answer later has not settled anything: "we can discuss the
+# pages later" must leave the pages open, not close them.
+DEFERRAL_MARKERS = (
+    "later",
+    "discuss",
+    "not sure",
+    "unsure",
+    "tbd",
+    "to be decided",
+    "to be confirmed",
+    "let you know",
+    "will confirm",
+    "will decide",
+    "maybe",
+    "perhaps",
+    "not decided",
+    "pending",
+    "check with",
+    "we'll see",
+    "we will see",
+    "defer",
+    "after the",
+    "next week",
+    "in a while",
+)
+
+
+def _defers(sentence: str) -> bool:
+    """Whether the sentence only postpones the decision."""
+    lowered = (sentence or "").casefold()
+    return any(marker in lowered for marker in DEFERRAL_MARKERS)
+
+
 def _addresses(sentence: str, decision: str) -> bool:
     return any(mentions(sentence, word) for word in ANSWER_KEYWORDS.get(decision, ()))
 
@@ -76,7 +111,10 @@ def fold_answers(text: str, answers: str) -> AnswersResponse:
     base = review_text(text)
     reply_sentences = split_sentences(answers)
 
-    resolutions: list[Resolution] = []
+    # First pass, deterministic: a sentence that names the decision is a candidate,
+    # unless it only promises an answer later.
+    notes: dict[str, str] = {}
+    candidates: list[tuple[object, str]] = []
     used: set[str] = set()
     for gap in base.missing:
         for sentence in reply_sentences:
@@ -84,6 +122,24 @@ def fold_answers(text: str, answers: str) -> AnswersResponse:
                 continue
             if not verify_quote(answers, sentence).ok:
                 continue
+            if _defers(sentence):
+                notes[gap.id] = f'The reply postpones this: "{sentence}"'
+                used.add(sentence)
+                break
+            candidates.append((gap, sentence))
+            used.add(sentence)
+            break
+
+    # Second pass, when a model is configured: does the sentence settle the
+    # decision, or only touch it? Partial and deferred answers stay open.
+    verdicts, validation_note = check_answers(
+        [(gap.item, sentence) for gap, sentence in candidates]
+    )
+
+    resolutions: list[Resolution] = []
+    for index, (gap, sentence) in enumerate(candidates):
+        verdict, reason = verdicts.get(index, ("settled", ""))
+        if verdict == "settled":
             resolutions.append(
                 Resolution(
                     id=gap.id.replace("gap-", "res-"),
@@ -91,10 +147,14 @@ def fold_answers(text: str, answers: str) -> AnswersResponse:
                     question=gap.question,
                     answer=sentence,
                     span=span_or_none(answers, sentence),
+                    verdict="settled",
                 )
             )
-            used.add(sentence)
-            break
+            continue
+        notes[gap.id] = (
+            f'The reply does not settle this ({verdict}): "{sentence}"'
+            + (f" - {reason}" if reason else "")
+        )
 
     resolved = {resolution.decision for resolution in resolutions}
     still_open = [
@@ -102,10 +162,19 @@ def fold_answers(text: str, answers: str) -> AnswersResponse:
         for question in base.question_details
         if not (question.source == "gap" and question.item in resolved)
     ]
+    for question in still_open:
+        if question.id in notes:
+            question.note = notes[question.id]
 
     scope = compare_scope(text, answers)
+    def _bare(text: str) -> str:
+        return (text or "").strip(" .,;:!?").casefold()
+
+    answered = {_bare(sentence) for sentence in used}
     new_requests = [
-        item for item in scope.items if item.status in ("new", "changed") and item.text not in used
+        item
+        for item in scope.items
+        if item.status in ("new", "changed") and _bare(item.text) not in answered
     ]
 
     decisions_total = len(base.missing) + (11 - len(base.missing))
@@ -179,12 +248,14 @@ def fold_answers(text: str, answers: str) -> AnswersResponse:
         model_note=(
             f"The client's reply settled {len(resolutions)} of the open decisions, "
             "each with a quote from the reply."
+            + (f" {len(notes)} stayed open." if notes else "")
         ),
     )
 
     return AnswersResponse(
         resolutions=resolutions,
         still_open=still_open,
+        validation_note=validation_note,
         new_requests=new_requests,
         brief_sections=sections,
         readiness=report,

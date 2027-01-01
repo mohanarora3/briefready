@@ -21,6 +21,7 @@ import AcceptanceCard from "./components/AcceptanceCard.jsx";
 import TracePanel from "./components/TracePanel.jsx";
 import AnswersCard from "./components/AnswersCard.jsx";
 import ScopeCard from "./components/ScopeCard.jsx";
+import ContradictionsCard from "./components/ContradictionsCard.jsx";
 
 export default function App() {
   const [text, setText] = useState("");
@@ -299,6 +300,8 @@ export default function App() {
 
             <ReadinessCard readiness={result.readiness} />
 
+            <ContradictionsCard contradictions={result.contradictions} />
+
             <div className="workbench">
               <div className="rail">
                 <SourcePanel
@@ -334,6 +337,7 @@ export default function App() {
                       line={point.span && multiLine ? lineOf(text, point.span[0]) : null}
                       active={active === `c-${index}`}
                       onSelect={() => focusMark(`c-${index}`)}
+                      support={point.support}
                     />
                   ))}
                 </GroupColumn>

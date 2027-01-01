@@ -84,10 +84,27 @@ export default function AnswersCard({ value, onChange, onSubmit, state, result, 
             </div>
           )}
 
+          {result.still_open.filter((question) => question.note).length > 0 && (
+            <div className="answers-notes">
+              <h3>Kept open on purpose</h3>
+              <ul>
+                {result.still_open
+                  .filter((question) => question.note)
+                  .map((question) => (
+                    <li key={question.id}>
+                      <span className="answers-note-item">{question.item}</span>
+                      <span className="answers-note-text">{question.note}</span>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          )}
+
           <p className="answers-open">
             {result.still_open.length} question
             {result.still_open.length === 1 ? "" : "s"} still open. The brief above has been
             rebuilt with the answers.
+            {result.validation_note ? ` ${result.validation_note}` : ""}
           </p>
         </div>
       )}

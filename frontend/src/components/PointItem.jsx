@@ -15,7 +15,14 @@ function Tick() {
   );
 }
 
-export function ConfirmedItem({ id, point, quote, line, active, onSelect }) {
+const SUPPORT_LABEL = {
+  verified: "model-checked",
+  unchecked: "quote only",
+  needs_confirmation: "needs confirming",
+  rejected: "not supported",
+};
+
+export function ConfirmedItem({ id, point, quote, line, active, onSelect, support }) {
   const sameText =
     quote && quote.trim().toLowerCase() === point.trim().toLowerCase();
   return (
@@ -33,6 +40,11 @@ export function ConfirmedItem({ id, point, quote, line, active, onSelect }) {
           <Tick />
           verbatim
         </span>
+        {support && (
+          <span className={`support support-${support}`} title="The quote is in the message; this says whether it carries the claim">
+            {SUPPORT_LABEL[support] || support}
+          </span>
+        )}
         {line ? <span className="item-line">line {line}</span> : null}
         <span className="item-action">{active ? "showing in the message" : "show in the message"}</span>
       </span>

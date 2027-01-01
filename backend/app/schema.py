@@ -29,6 +29,10 @@ class ConfirmedPoint(BaseModel):
     line: int | None = None
     # "message" for the client's message, "answer" for the client's reply.
     origin: str = "message"
+    # The second check, when a model is configured: "verified",
+    # "needs_confirmation", "rejected", or "unchecked" when it did not run.
+    support: str = "unchecked"
+    support_reason: str = ""
 
 
 class UnclearPoint(BaseModel):
@@ -40,6 +44,9 @@ class UnclearPoint(BaseModel):
     span: list[int] | None = None
     # "vague" for wording that cannot be tested, "gate" for a claim the quote
     # check refused to confirm.
+    # "vague" for wording that cannot be tested, "gate" for a claim the quote
+    # check refused to confirm, "support" for a claim whose quote is there but
+    # does not carry it.
     kind: str = "gate"
     priority: str = "important"
     why: str = ""
@@ -76,6 +83,16 @@ class Deliverable(BaseModel):
     span: list[int] | None = None
 
 
+class Contradiction(BaseModel):
+    """Two confirmed requirements that cannot both be true."""
+
+    a: str
+    b: str
+    severity: str  # "high" | "medium" | "low"
+    question: str
+    reason: str = ""
+
+
 class QuestionOut(BaseModel):
     """One question to send the client, with its priority and its worth."""
 
@@ -83,9 +100,10 @@ class QuestionOut(BaseModel):
     question: str
     priority: str  # "critical" | "important" | "optional"
     why: str
-    source: str  # "gap" | "vague" | "gate"
+    source: str  # "gap" | "vague" | "gate" | "support"
     item: str
     gain: int = 0  # readiness points answering it is worth
+    note: str = ""  # why it is still open, when a reply was partial or deferred
 
 
 class AcceptanceGroup(BaseModel):
@@ -139,6 +157,8 @@ class ReviewMeta(BaseModel):
     claims_seen: int
     claims_rejected: int
     model_note: str = ""
+    support_note: str = ""
+    contradiction_note: str = ""
 
 
 class ReviewResponse(BaseModel):
@@ -155,6 +175,7 @@ class ReviewResponse(BaseModel):
     readiness: ReadinessReport | None = None
     acceptance: list[AcceptanceGroup] = Field(default_factory=list)
     trace: list[TraceItem] = Field(default_factory=list)
+    contradictions: list[Contradiction] = Field(default_factory=list)
 
 
 # ---------- scope comparison ----------
@@ -208,11 +229,13 @@ class Resolution(BaseModel):
     answer: str
     span: list[int] | None = None
     status: str = "resolved"
+    verdict: str = "settled"  # "settled" | "partial" | "deferred"
 
 
 class AnswersResponse(BaseModel):
     resolutions: list[Resolution]
     still_open: list[QuestionOut]
+    validation_note: str = ""
     new_requests: list[ScopeItem]
     brief_sections: list[BriefSection]
     readiness: ReadinessReport

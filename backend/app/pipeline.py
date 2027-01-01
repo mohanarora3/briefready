@@ -43,6 +43,7 @@ from .schema import (
     AcceptanceGroup,
     BriefSection,
     ConfirmedPoint,
+    Contradiction,
     Deliverable,
     MissingItem,
     QuestionOut,
@@ -51,6 +52,7 @@ from .schema import (
     ReviewResponse,
     UnclearPoint,
 )
+from .support import check_contradictions, check_support
 from .trace import line_of, trace_items
 from .verify import gate_claims
 
@@ -106,6 +108,46 @@ def review_text(text: str) -> ReviewResponse:
                 )
             )
 
+    # The gate has had its say. The second check, when a model is configured,
+    # asks whether each surviving quote actually carries its claim. It can only
+    # take confidence away: a claim that is not verified leaves the confirmed
+    # group and becomes a question.
+    verdicts, support_note = check_support([(point.point, point.quote) for point in confirmed])
+    supported: list[ConfirmedPoint] = []
+    support_unclear: list[UnclearPoint] = []
+    for index, point in enumerate(confirmed):
+        verdict, reason = verdicts.get(index, ("unchecked", ""))
+        point.support = verdict
+        point.support_reason = reason
+        if verdict in ("needs_confirmation", "rejected"):
+            support_unclear.append(
+                UnclearPoint(
+                    id=f"support-{len(support_unclear) + 1}",
+                    point=point.point,
+                    reason=(
+                        reason
+                        or "The quote is in the message, but it does not carry this claim as written."
+                    ),
+                    quote=point.quote,
+                    question=(
+                        "Which sentence in your message says this in these words: "
+                        f'"{point.point}"?'
+                    ),
+                    span=point.span,
+                    kind="support",
+                    priority="important",
+                    why=(
+                        "The sentence is in the message word for word, but read plainly it does not "
+                        "say what the claim says, so it cannot stand as an agreement."
+                    ),
+                )
+            )
+        else:
+            supported.append(point)
+    for index, point in enumerate(supported):
+        point.id = f"req-{index + 1}"
+    confirmed = supported
+
     unclear: list[UnclearPoint] = []
     for gated_claim in gated:
         if gated_claim.confirmed:
@@ -123,6 +165,8 @@ def review_text(text: str) -> ReviewResponse:
                 why=GATE_WHY,
             )
         )
+
+    unclear.extend(support_unclear)
 
     vague_count = 0
     for point, reason, question, terms in vague_points_detailed(text):
@@ -150,6 +194,20 @@ def review_text(text: str) -> ReviewResponse:
             why=DECISION_WHY.get(label, "It changes what gets built."),
         )
         for label, question in missing_decisions(text)
+    ]
+
+    contradictions_raw, contradiction_note = check_contradictions(
+        [(point.point, point.quote) for point in confirmed]
+    )
+    contradictions = [
+        Contradiction(
+            a=confirmed[item["a"]].point,
+            b=confirmed[item["b"]].point,
+            severity=item["severity"],
+            question=item["question"],
+            reason=item["reason"],
+        )
+        for item in contradictions_raw
     ]
 
     questions = _questions(missing, unclear)
@@ -239,11 +297,27 @@ def review_text(text: str) -> ReviewResponse:
             claims_seen=len(gated),
             claims_rejected=len(rejected),
             model_note=note,
+            support_note=support_note
+            or (
+                f"The model checked {len(verdicts)} confirmed claims and asked about "
+                f"{len(support_unclear)}."
+                if verdicts
+                else ""
+            ),
+            contradiction_note=contradiction_note
+            or (
+                f"{len(contradictions)} contradiction(s) found between confirmed claims."
+                if contradictions
+                else "No two confirmed requirements contradict each other."
+                if contradiction_note == "" and len(confirmed) >= 2
+                else ""
+            ),
         ),
         question_details=questions,
         readiness=report,
         acceptance=acceptance,
         trace=trace_items(text, confirmed, missing),
+        contradictions=contradictions,
     )
 
 
@@ -270,7 +344,13 @@ def _questions(missing: list[MissingItem], unclear: list[UnclearPoint]) -> list[
                 priority=point.priority,
                 why=point.why,
                 source=point.kind,
-                item=point.point if point.kind == "vague" else "a claim the gate refused",
+                item=(
+                    point.point
+                    if point.kind == "vague"
+                    else "a claim the gate refused"
+                    if point.kind == "gate"
+                    else "a claim the quote does not carry"
+                ),
             )
         )
 
