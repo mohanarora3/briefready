@@ -1903,13 +1903,42 @@ main {
     gap: 8px;
   }
 
-  .rubric tbody th {
+  /* On a phone the rubric becomes a stack: line, what it measured, points. */
+  .rubric thead {
+    display: none;
+  }
+
+  .rubric,
+  .rubric tbody,
+  .rubric tfoot,
+  .rubric tr,
+  .rubric th,
+  .rubric td {
+    display: block;
     width: auto;
   }
 
-  .rubric thead th:nth-child(2),
-  .rubric td:nth-child(2) .rubric-fix {
-    display: none;
+  .rubric tr {
+    padding: 10px 0;
+  }
+
+  .rubric th,
+  .rubric td {
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .rubric tbody th {
+    margin-bottom: 3px;
+  }
+
+  .rubric-points {
+    margin-top: 4px;
+    text-align: left;
+  }
+
+  .rubric tfoot tr {
+    border-top: 1px solid var(--rule);
   }
 
   .trace-row {
