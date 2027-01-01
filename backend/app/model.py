@@ -37,11 +37,11 @@ import httpx
 from .verify import Candidate
 
 MAX_CLAIMS = 40
-TIMEOUT_SECONDS = 7.0
+TIMEOUT_SECONDS = 5.0
 # Total time one call may spend trying, across models and retries. A page that
 # waits two minutes for a check is worse than a page that says the check did not
 # run, so the whole attempt is on a clock.
-CALL_BUDGET_SECONDS = 7.0
+CALL_BUDGET_SECONDS = 6.0
 CACHE_TTL_SECONDS = 1800.0
 CACHE_MAX_ENTRIES = 128
 
@@ -207,10 +207,10 @@ def _call_openai(config: dict, key: str, text: str) -> str:
         ],
         "response_format": {"type": "json_object"},
     }
-    response = httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_SECONDS)
+    response = httpx.post(url, headers=headers, json=body, timeout=_timeout_for(budget))
     if response.status_code in (400, 422):
         body.pop("response_format", None)
-        response = httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_SECONDS)
+        response = httpx.post(url, headers=headers, json=body, timeout=_timeout_for(budget))
     response.raise_for_status()
     data = response.json()
     return data["choices"][0]["message"]["content"]
@@ -284,7 +284,21 @@ def _model_candidates(config: dict) -> list[str]:
     return [configured] + extra
 
 
-def _one_completion(config: dict, key: str, model: str, system: str, user: str) -> str:
+def _timeout_for(seconds: float) -> httpx.Timeout:
+    """A per-request timeout that cannot add up.
+
+    httpx applies its value to each phase separately, so a plain ``timeout=7``
+    can spend seven seconds connecting and then seven more reading. The read
+    budget here is the time actually left, so a slow provider costs one wait, not
+    two.
+    """
+    read = max(0.8, min(seconds, TIMEOUT_SECONDS))
+    return httpx.Timeout(read, connect=min(2.0, read), read=read, write=2.0, pool=2.0)
+
+
+def _one_completion(
+    config: dict, key: str, model: str, system: str, user: str, budget: float = TIMEOUT_SECONDS
+) -> str:
     if config["provider"] == "gemini":
         url = f"{config['base_url']}/models/{model}:generateContent"
         body = {
@@ -292,7 +306,7 @@ def _one_completion(config: dict, key: str, model: str, system: str, user: str) 
             "contents": [{"role": "user", "parts": [{"text": user}]}],
             "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
         }
-        response = httpx.post(url, params={"key": key}, json=body, timeout=TIMEOUT_SECONDS)
+        response = httpx.post(url, params={"key": key}, json=body, timeout=_timeout_for(budget))
         response.raise_for_status()
         return response.json()["candidates"][0]["content"]["parts"][0]["text"]
 
@@ -307,10 +321,10 @@ def _one_completion(config: dict, key: str, model: str, system: str, user: str) 
         ],
         "response_format": {"type": "json_object"},
     }
-    response = httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_SECONDS)
+    response = httpx.post(url, headers=headers, json=body, timeout=_timeout_for(budget))
     if response.status_code in (400, 422):
         body.pop("response_format", None)
-        response = httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_SECONDS)
+        response = httpx.post(url, headers=headers, json=body, timeout=_timeout_for(budget))
     response.raise_for_status()
     return response.json()["choices"][0]["message"]["content"]
 
@@ -337,8 +351,11 @@ def _raw_completion(system: str, user: str) -> str:
         for attempt in range(2):
             if time.time() > deadline:
                 break
+            remaining = deadline - time.time()
+            if remaining <= 0.5:
+                break
             try:
-                raw = _one_completion(config, key, model, system, user)
+                raw = _one_completion(config, key, model, system, user, budget=remaining)
             except Exception as problem:
                 last = problem
                 if not _retryable(problem):

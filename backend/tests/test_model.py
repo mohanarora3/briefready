@@ -147,7 +147,7 @@ def test_the_same_prompt_is_cached_and_costs_no_second_call(monkeypatch):
 
     calls = {"n": 0}
 
-    def once(config, key, model, system, user):
+    def once(config, key, model, system, user, budget=None):
         calls["n"] += 1
         return '{"claims":[{"point":"Five pages","quote":"five pages"}]}'
 
@@ -167,7 +167,7 @@ def test_an_overloaded_model_hands_over_to_the_next_one(monkeypatch):
 
     tried = []
 
-    def one_completion(config, key, model, system, user):
+    def one_completion(config, key, model, system, user, budget=None):
         tried.append(model)
         if len(tried) <= 3:  # the first model keeps failing
             request = httpx.Request("POST", "https://example.invalid")
