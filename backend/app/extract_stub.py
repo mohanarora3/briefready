@@ -161,7 +161,9 @@ def candidates(text: str) -> list[Candidate]:
     """Propose claims. One of them is a paraphrase on purpose."""
     found: list[Candidate] = []
     for sentence in split_sentences(text):
-        if len(sentence.split()) < 4:
+        # Three words is the gate's own minimum, and a short sentence is often the
+        # most specific one in the message: "Launch 15 March." or "Budget 2.5 lakh."
+        if len(sentence.split()) < 3:
             continue
         if _vague_terms_in(sentence):
             continue
@@ -230,10 +232,77 @@ def mentions(text: str, keyword: str) -> bool:
     return bool(re.search(r"(?<![\w-])" + re.escape(stripped), (text or "").casefold()))
 
 
+# Words that mean the decision was raised and not made. Closing a gap is the
+# dangerous direction - it hides a question the developer needed to ask - so a
+# sentence carrying one of these never settles a decision, however many keywords
+# it contains.
+NEGATION_MARKERS = (
+    "not decided",
+    "not sure",
+    "not confirmed",
+    "not fixed",
+    "not final",
+    "not yet",
+    "do not know",
+    "don't know",
+    "dont know",
+    "no idea",
+    "unknown",
+    "unclear",
+    "undecided",
+    "tbd",
+    "to be decided",
+    "to be confirmed",
+    "to be discussed",
+    "we will confirm",
+    "will confirm",
+    "we'll confirm",
+    "will decide",
+    "we'll decide",
+    "discuss later",
+    "decide later",
+    "confirm later",
+    "let you know",
+    "pending",
+    "maybe",
+    "perhaps",
+    "we'll see",
+    "we will see",
+    "later",
+    "no budget",
+    "no deadline",
+    "whenever",
+    "sometime",
+    "asap",
+    "soon",
+    "eventually",
+)
+
+
+def _defers_or_negates(sentence: str) -> bool:
+    lowered = (sentence or "").casefold()
+    return any(marker in lowered for marker in NEGATION_MARKERS)
+
+
+def _settles(text: str, keywords: tuple[str, ...]) -> bool:
+    """Whether some sentence both mentions the decision and actually makes it.
+
+    A keyword in "Budget is not decided, we will confirm later" is a mention, not
+    a decision, so it does not close the gap.
+    """
+    for sentence in split_sentences(text):
+        if not any(mentions(sentence, keyword) for keyword in keywords):
+            continue
+        if _defers_or_negates(sentence):
+            continue
+        return True
+    return False
+
+
 def missing_decisions(text: str) -> list[tuple[str, str]]:
-    """Checklist items the text never addresses, as (label, question)."""
+    """Checklist items the text never decides, as (label, question)."""
     missing: list[tuple[str, str]] = []
     for label, keywords, question in DECISION_CHECKLIST:
-        if not any(mentions(text, keyword) for keyword in keywords):
+        if not _settles(text, keywords):
             missing.append((label, question))
     return missing

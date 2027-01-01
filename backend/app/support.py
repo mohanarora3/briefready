@@ -61,6 +61,39 @@ def _item_lines(claims: list[tuple[str, str]]) -> str:
     )
 
 
+CLAIMS_SYSTEM = (
+    SUPPORT_SYSTEM
+    + "\n\nYou also look for contradictions between the same items. Two items contradict "
+    "only when they cannot both be true or both be built as written; doubt, ambiguity or "
+    "missing detail is not a contradiction, and an empty list is the normal answer. For "
+    "each contradiction give the two item numbers, a severity (high when the build cannot "
+    "start, medium when the work changes, low when it is a wording clash), the question "
+    "that settles it, and one short reason.\n"
+    'Reply with JSON only: {"checks":[{"index":1,"verdict":"verified","reason":"..."}],'
+    '"contradictions":[{"a":1,"b":2,"severity":"high","question":"...","reason":"..."}]}'
+)
+
+
+def check_claims(
+    claims: list[tuple[str, str]]
+) -> tuple[dict[int, tuple[str, str]], list[dict], str]:
+    """One call for both checks: does each quote carry its claim, and do any two clash.
+
+    One request instead of two keeps a free provider's rate limit out of the way
+    and halves the wait on a review.
+    """
+    if not claims:
+        return {}, [], ""
+    payload, note = call_json(CLAIMS_SYSTEM, SUPPORT_USER.format(items=_item_lines(claims)))
+    if payload is None:
+        return {}, [], note
+    verdicts = _parse_support(payload, len(claims))
+    contradictions = _parse_contradictions(payload, len(claims))
+    if not verdicts and not contradictions:
+        return {}, [], "The claim check returned nothing usable, so the gate's verdict stands."
+    return verdicts, contradictions, ""
+
+
 def check_support(claims: list[tuple[str, str]]) -> tuple[dict[int, tuple[str, str]], str]:
     """Ask the model whether each quote supports its claim.
 
@@ -74,6 +107,13 @@ def check_support(claims: list[tuple[str, str]]) -> tuple[dict[int, tuple[str, s
     if payload is None:
         return {}, note
 
+    verdicts = _parse_support(payload, len(claims))
+    if not verdicts:
+        return {}, "The support check returned nothing usable, so the gate's verdict stands."
+    return verdicts, ""
+
+
+def _parse_support(payload: dict, count: int) -> dict[int, tuple[str, str]]:
     verdicts: dict[int, tuple[str, str]] = {}
     for entry in payload.get("checks") or []:
         if not isinstance(entry, dict):
@@ -83,12 +123,10 @@ def check_support(claims: list[tuple[str, str]]) -> tuple[dict[int, tuple[str, s
         except (TypeError, ValueError):
             continue
         verdict = str(entry.get("verdict") or "").strip().lower()
-        if index < 0 or index >= len(claims) or verdict not in SUPPORT_VERDICTS:
+        if index < 0 or index >= count or verdict not in SUPPORT_VERDICTS:
             continue
         verdicts[index] = (verdict, str(entry.get("reason") or "").strip())
-    if not verdicts:
-        return {}, "The support check returned nothing usable, so the gate's verdict stands."
-    return verdicts, ""
+    return verdicts
 
 
 def check_contradictions(claims: list[tuple[str, str]]) -> tuple[list[dict], str]:
@@ -101,6 +139,10 @@ def check_contradictions(claims: list[tuple[str, str]]) -> tuple[list[dict], str
     if payload is None:
         return [], note
 
+    return _parse_contradictions(payload, len(claims)), ""
+
+
+def _parse_contradictions(payload: dict, count: int) -> list[dict]:
     found: list[dict] = []
     seen: set[tuple[int, int]] = set()
     for entry in payload.get("contradictions") or []:
@@ -111,7 +153,7 @@ def check_contradictions(claims: list[tuple[str, str]]) -> tuple[list[dict], str
             b = int(entry.get("b")) - 1
         except (TypeError, ValueError):
             continue
-        if a == b or min(a, b) < 0 or max(a, b) >= len(claims):
+        if a == b or min(a, b) < 0 or max(a, b) >= count:
             continue
         key = (min(a, b), max(a, b))
         if key in seen:
@@ -134,7 +176,7 @@ def check_contradictions(claims: list[tuple[str, str]]) -> tuple[list[dict], str
                 "reason": str(entry.get("reason") or "").strip(),
             }
         )
-    return found, ""
+    return found
 
 
 ANSWER_VERDICTS = ("settled", "partial", "deferred")

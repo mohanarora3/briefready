@@ -42,6 +42,35 @@ _STOPWORDS = set(
 )
 
 
+# A line that restates the agreement is not a change, however many of its words
+# it shares with the original. "Keep the login and payment as agreed" is the
+# client confirming scope, and calling that a change would be wrong in the
+# expensive direction.
+AGREEMENT_MARKERS = (
+    "as agreed",
+    "as discussed",
+    "as planned",
+    "as before",
+    "as originally",
+    "no change",
+    "unchanged",
+    "keep the",
+    "keep it",
+    "keep as",
+    "same as",
+    "stays the same",
+    "stay the same",
+    "remains the same",
+    "same scope",
+    "no extra",
+)
+
+
+def _restates_the_agreement(sentence: str) -> bool:
+    lowered = (sentence or "").casefold()
+    return any(marker in lowered for marker in AGREEMENT_MARKERS)
+
+
 def _content_words(text: str) -> set[str]:
     return {
         word for word in _WORDS.findall((text or "").casefold())
@@ -97,6 +126,23 @@ def compare_scope(original: str, request: str) -> ScopeReport:
                 )
             )
             counts.unverified += 1
+            continue
+
+        if _restates_the_agreement(sentence) and any(
+            _overlap(_content_words(sentence), original_set)[1] >= 2
+            for _sentence, original_set in original_words
+        ):
+            items.append(
+                ScopeItem(
+                    id=item_id,
+                    text=sentence,
+                    quote=sentence,
+                    span=span_or_none(request, sentence),
+                    status="already_agreed",
+                    reason="It restates what was already agreed rather than changing it, so it is not new work.",
+                )
+            )
+            counts.already_agreed += 1
             continue
 
         if verify_quote(original, sentence).ok:

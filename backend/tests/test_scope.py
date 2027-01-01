@@ -113,3 +113,11 @@ def test_without_a_model_the_word_for_word_result_stands(monkeypatch):
     refined, note = scope_module.refine_scope(report, original, "Launch moves to 20 January.")
     assert refined.items[0].status == "new"
     assert "skipped" in note
+
+
+def test_restating_the_agreement_is_not_a_change():
+    """'Keep the login and payment as agreed' is a confirmation, not a change."""
+    original = "We need login and payment. It should have five pages."
+    report = compare_scope(original, "Keep the login and payment as agreed.")
+    assert report.items[0].status == "already_agreed"
+    assert report.counts.needs_approval == 0

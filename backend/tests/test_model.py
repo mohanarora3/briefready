@@ -38,6 +38,9 @@ def test_an_openai_compatible_endpoint_is_the_default(monkeypatch):
 
 def test_a_failing_provider_falls_back_to_the_deterministic_extractor(monkeypatch):
     """An unreachable endpoint must never break the page."""
+    from app import model as model_module
+
+    monkeypatch.setattr(model_module.time, "sleep", lambda seconds: None)
     monkeypatch.setenv("BRIEFREADY_API_KEY", "not-a-real-key")
     monkeypatch.setenv("BRIEFREADY_PROVIDER", "openai")
     monkeypatch.setenv("BRIEFREADY_BASE_URL", "http://127.0.0.1:9")
@@ -137,3 +140,45 @@ def test_a_bad_request_is_not_retried(monkeypatch):
     assert claims is None
     assert calls["n"] == 1
     assert "HTTP 400" in note
+
+
+def test_the_same_prompt_is_cached_and_costs_no_second_call(monkeypatch):
+    from app import model as model_module
+
+    calls = {"n": 0}
+
+    def once(config, key, model, system, user):
+        calls["n"] += 1
+        return '{"claims":[{"point":"Five pages","quote":"five pages"}]}'
+
+    monkeypatch.setenv("BRIEFREADY_API_KEY", "nvapi-not-a-real-key")
+    monkeypatch.setattr(model_module, "_one_completion", once)
+    model_module._CACHE.clear()
+    first = model_module.call_json("system", "user text")
+    second = model_module.call_json("system", "user text")
+    assert first == second
+    assert calls["n"] == 1
+
+
+def test_an_overloaded_model_hands_over_to_the_next_one(monkeypatch):
+    import httpx
+
+    from app import model as model_module
+
+    tried = []
+
+    def one_completion(config, key, model, system, user):
+        tried.append(model)
+        if len(tried) <= 3:  # the first model keeps failing
+            request = httpx.Request("POST", "https://example.invalid")
+            response = httpx.Response(529, request=request, text="overloaded")
+            raise httpx.HTTPStatusError("overloaded", request=request, response=response)
+        return '{"checks":[]}'
+
+    monkeypatch.setenv("BRIEFREADY_API_KEY", "nvapi-not-a-real-key")
+    monkeypatch.setattr(model_module, "_one_completion", one_completion)
+    monkeypatch.setattr(model_module.time, "sleep", lambda seconds: None)
+    model_module._CACHE.clear()
+    payload, note = model_module.call_json("system", "a different user text")
+    assert payload == {"checks": []}
+    assert tried[0] != tried[-1]

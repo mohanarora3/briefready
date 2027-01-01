@@ -17,9 +17,9 @@ BAKERY = (
 )
 
 
-def stub_support(verdicts, note=""):
+def stub_claims(verdicts=None, contradictions=None, note=""):
     def _stub(claims):
-        return verdicts, note
+        return verdicts or {}, contradictions or [], note
 
     return _stub
 
@@ -33,8 +33,7 @@ def test_without_a_model_every_confirmed_claim_is_unchecked(monkeypatch):
 
 
 def test_a_claim_the_model_rejects_leaves_the_confirmed_group(monkeypatch):
-    monkeypatch.setattr(pipeline_module, "check_support", stub_support({0: ("rejected", "The quote is about the bakery, not the members area.")}))
-    monkeypatch.setattr(pipeline_module, "check_contradictions", lambda claims: ([], ""))
+    monkeypatch.setattr(pipeline_module, "check_claims", stub_claims({0: ("rejected", "The quote is about the bakery, not the members area.")}))
     body = pipeline_module.review_text(BAKERY)
     confirmed_points = [point.point for point in body.confirmed]
     assert body.unclear[0].point not in confirmed_points
@@ -44,8 +43,7 @@ def test_a_claim_the_model_rejects_leaves_the_confirmed_group(monkeypatch):
 
 
 def test_a_claim_that_needs_confirmation_becomes_a_question(monkeypatch):
-    monkeypatch.setattr(pipeline_module, "check_support", stub_support({1: ("needs_confirmation", "The quote says five pages, the claim says eight.")}))
-    monkeypatch.setattr(pipeline_module, "check_contradictions", lambda claims: ([], ""))
+    monkeypatch.setattr(pipeline_module, "check_claims", stub_claims({1: ("needs_confirmation", "The quote says five pages, the claim says eight.")}))
     body = pipeline_module.review_text(BAKERY)
     support = [point for point in body.unclear if point.kind == "support"]
     assert support
@@ -54,8 +52,7 @@ def test_a_claim_that_needs_confirmation_becomes_a_question(monkeypatch):
 
 
 def test_verified_claims_stay_confirmed_and_say_so(monkeypatch):
-    monkeypatch.setattr(pipeline_module, "check_support", stub_support({index: ("verified", "") for index in range(20)}))
-    monkeypatch.setattr(pipeline_module, "check_contradictions", lambda claims: ([], ""))
+    monkeypatch.setattr(pipeline_module, "check_claims", stub_claims({index: ("verified", "") for index in range(20)}))
     body = pipeline_module.review_text(BAKERY)
     assert body.confirmed
     assert all(point.support == "verified" for point in body.confirmed)
@@ -63,8 +60,7 @@ def test_verified_claims_stay_confirmed_and_say_so(monkeypatch):
 
 
 def test_a_failed_check_leaves_the_gate_verdict_standing(monkeypatch):
-    monkeypatch.setattr(pipeline_module, "check_support", stub_support({}, "The check did not run (HTTP 500)."))
-    monkeypatch.setattr(pipeline_module, "check_contradictions", lambda claims: ([], "The check did not run (HTTP 500)."))
+    monkeypatch.setattr(pipeline_module, "check_claims", stub_claims(note="The check did not run (HTTP 500)."))
     body = pipeline_module.review_text(BAKERY)
     assert body.confirmed
     assert all(point.support == "unchecked" for point in body.confirmed)
@@ -72,13 +68,13 @@ def test_a_failed_check_leaves_the_gate_verdict_standing(monkeypatch):
 
 
 def test_contradictions_carry_a_severity_and_a_question(monkeypatch):
-    monkeypatch.setattr(pipeline_module, "check_support", stub_support({}))
     monkeypatch.setattr(
         pipeline_module,
-        "check_contradictions",
-        lambda claims: (
-            [{"a": 0, "b": 1, "severity": "high", "question": "Can both be true?", "reason": "One says five, one says eight."}],
-            "",
+        "check_claims",
+        stub_claims(
+            contradictions=[
+                {"a": 0, "b": 1, "severity": "high", "question": "Can both be true?", "reason": "One says five, one says eight."}
+            ]
         ),
     )
     body = pipeline_module.review_text(BAKERY)
@@ -88,8 +84,7 @@ def test_contradictions_carry_a_severity_and_a_question(monkeypatch):
 
 
 def test_no_contradictions_is_a_normal_answer(monkeypatch):
-    monkeypatch.setattr(pipeline_module, "check_support", stub_support({}))
-    monkeypatch.setattr(pipeline_module, "check_contradictions", lambda claims: ([], ""))
+    monkeypatch.setattr(pipeline_module, "check_claims", stub_claims())
     body = pipeline_module.review_text(BAKERY)
     assert body.contradictions == []
 

@@ -106,6 +106,12 @@ Both are optional and neither can break the page: with no key, or on any error o
 timeout, the review carries on with the gate's verdict alone and says which check
 was skipped and why.
 
+One provider call covers both checks, and the call is built to survive a free
+tier: an answer is cached on the exact prompt for half an hour, a 429, 529 or
+timeout is retried with backoff, a model that keeps failing hands over to a second
+model on the same provider, and the whole attempt runs on a 22-second clock. A
+repeated demo message therefore costs nothing and never waits.
+
 ## Answers that do not count
 
 A reply is not an answer just because it mentions the topic. "We can discuss the
@@ -201,7 +207,12 @@ What the deterministic extractor does with real text:
 - **Vague wording.** A named list of terms that cannot be built or checked, matched
   on whole words so `fast` does not fire inside `breakfast`. Each hit names the terms
   it found and carries the question that would make them testable.
-- **Gaps.** Eleven decisions a brief needs, each with its own question for the client.
+- **Gaps.** Eleven decisions a brief needs, each with its own question for the
+  client. A decision that is only mentioned is not settled: "Budget is not decided,
+  we will confirm later", "Hosting we do not know yet" and "Launch is soon" all stay
+  open, because wrongly closing a gap hides a question the developer needed to ask.
+  A sentence of three words still becomes a candidate, so "Launch 15 March." and
+  "Budget 2.5 lakh." are not lost.
 
 ## The model call
 
@@ -326,4 +337,4 @@ cd backend
 python -m pytest -q
 ```
 
-116 passed.
+124 passed.

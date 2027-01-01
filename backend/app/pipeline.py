@@ -52,7 +52,7 @@ from .schema import (
     ReviewResponse,
     UnclearPoint,
 )
-from .support import check_contradictions, check_support
+from .support import check_claims
 from .trace import line_of, trace_items
 from .verify import gate_claims
 
@@ -112,7 +112,9 @@ def review_text(text: str) -> ReviewResponse:
     # asks whether each surviving quote actually carries its claim. It can only
     # take confidence away: a claim that is not verified leaves the confirmed
     # group and becomes a question.
-    verdicts, support_note = check_support([(point.point, point.quote) for point in confirmed])
+    verdicts, contradictions_raw, support_note = check_claims(
+        [(point.point, point.quote) for point in confirmed]
+    )
     supported: list[ConfirmedPoint] = []
     support_unclear: list[UnclearPoint] = []
     for index, point in enumerate(confirmed):
@@ -196,9 +198,7 @@ def review_text(text: str) -> ReviewResponse:
         for label, question in missing_decisions(text)
     ]
 
-    contradictions_raw, contradiction_note = check_contradictions(
-        [(point.point, point.quote) for point in confirmed]
-    )
+    contradiction_note = support_note
     contradictions = [
         Contradiction(
             a=confirmed[item["a"]].point,
@@ -208,6 +208,7 @@ def review_text(text: str) -> ReviewResponse:
             reason=item["reason"],
         )
         for item in contradictions_raw
+        if item["a"] < len(confirmed) and item["b"] < len(confirmed)
     ]
 
     questions = _questions(missing, unclear)

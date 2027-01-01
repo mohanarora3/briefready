@@ -27,6 +27,7 @@ extractor. The deployed app never depends on a provider being up.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -36,7 +37,23 @@ import httpx
 from .verify import Candidate
 
 MAX_CLAIMS = 40
-TIMEOUT_SECONDS = 25.0
+TIMEOUT_SECONDS = 20.0
+# Total time one call may spend trying, across models and retries. A page that
+# waits two minutes for a check is worse than a page that says the check did not
+# run, so the whole attempt is on a clock.
+CALL_BUDGET_SECONDS = 22.0
+CACHE_TTL_SECONDS = 1800.0
+CACHE_MAX_ENTRIES = 128
+
+# A second and third model on the same provider, tried when the first one is
+# overloaded or rate limited. Same API, same key, so a 429 on one is often not a
+# 429 on another, and a demo does not have to wait out a bad minute.
+FALLBACK_MODELS = {
+    "openai": ("nvidia/nemotron-3.5-lightning-30b-a3b", "z-ai/glm-5.3-flash"),
+    "gemini": ("gemini-2.5-flash",),
+}
+
+_CACHE: dict[str, tuple[float, str]] = {}
 
 # A key's own prefix usually says which provider issued it, which is what makes
 # "send me either key" work without another round trip. The environment always
@@ -243,12 +260,33 @@ def _failure_detail(problem: Exception) -> str:
     return f"HTTP {status}: {body[:160]}" if body else f"HTTP {status}"
 
 
-def _raw_completion(system: str, user: str) -> str:
-    """One completion from whichever provider is configured."""
-    config = settings()
-    key = _key()
+def _cache_get(key: str) -> str | None:
+    entry = _CACHE.get(key)
+    if not entry:
+        return None
+    stored_at, raw = entry
+    if time.time() - stored_at > CACHE_TTL_SECONDS:
+        _CACHE.pop(key, None)
+        return None
+    return raw
+
+
+def _cache_put(key: str, raw: str) -> None:
+    if len(_CACHE) >= CACHE_MAX_ENTRIES:
+        oldest = min(_CACHE.items(), key=lambda item: item[1][0])[0]
+        _CACHE.pop(oldest, None)
+    _CACHE[key] = (time.time(), raw)
+
+
+def _model_candidates(config: dict) -> list[str]:
+    configured = config["model"]
+    extra = [model for model in FALLBACK_MODELS.get(config["provider"], ()) if model != configured]
+    return [configured] + extra
+
+
+def _one_completion(config: dict, key: str, model: str, system: str, user: str) -> str:
     if config["provider"] == "gemini":
-        url = f"{config['base_url']}/models/{config['model']}:generateContent"
+        url = f"{config['base_url']}/models/{model}:generateContent"
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],
@@ -261,7 +299,7 @@ def _raw_completion(system: str, user: str) -> str:
     url = f"{config['base_url']}/chat/completions"
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     body = {
-        "model": config["model"],
+        "model": model,
         "temperature": 0,
         "messages": [
             {"role": "system", "content": system},
@@ -275,6 +313,44 @@ def _raw_completion(system: str, user: str) -> str:
         response = httpx.post(url, headers=headers, json=body, timeout=TIMEOUT_SECONDS)
     response.raise_for_status()
     return response.json()["choices"][0]["message"]["content"]
+
+
+def _raw_completion(system: str, user: str) -> str:
+    """One completion, with a cache, a retry and a second model.
+
+    The same pasted text is asked about again and again during a demo, and a free
+    provider answers 429 or 529 under load. So: the answer is cached on the exact
+    prompt for half an hour, a retryable failure is retried with backoff, and a
+    model that keeps failing hands over to the next one on the same provider. All
+    of it inside one time budget, so the page never hangs on a check.
+    """
+    config = settings()
+    key = _key()
+    cache_key = hashlib.sha256(f"{config['provider']}|{system}|{user}".encode()).hexdigest()
+    cached = _cache_get(cache_key)
+    if cached is not None:
+        return cached
+
+    deadline = time.time() + CALL_BUDGET_SECONDS
+    last: Exception | None = None
+    for model in _model_candidates(config):
+        for attempt in range(3):
+            if time.time() > deadline:
+                break
+            try:
+                raw = _one_completion(config, key, model, system, user)
+            except Exception as problem:
+                last = problem
+                if not _retryable(problem):
+                    break
+                time.sleep(min(1.0 * (2**attempt), max(0.0, deadline - time.time())))
+                continue
+            _cache_put(cache_key, raw)
+            return raw
+        if time.time() > deadline:
+            break
+
+    raise last if last else RuntimeError("the call ran out of time")
 
 
 def available() -> bool:

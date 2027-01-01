@@ -113,3 +113,27 @@ def test_a_long_message_is_not_truncated():
     text = " ".join(f"Requirement number {i} is a real sentence here." for i in range(1, 16))
     quoted = [c.quote for c in candidates(text)]
     assert len(quoted) == 16  # 15 sentences plus the deliberate paraphrase
+
+
+def test_a_deferred_decision_is_not_closed_by_a_keyword():
+    """'Budget is not decided, we will confirm later' must leave the budget open."""
+    text = "Budget is not decided, we will confirm later. Hosting we do not know yet. Launch is soon."
+    gaps = dict(missing_decisions(text))
+    assert "budget" in gaps
+    assert "hosting and domain" in gaps
+    assert "dates" in gaps
+
+
+def test_a_short_specific_sentence_still_becomes_a_candidate():
+    """Three words can carry the most specific fact in the message."""
+    quoted = [candidate.quote for candidate in candidates("Launch 15 March. Budget 2.5 lakh. Priya signs off.")]
+    assert "Launch 15 March." in quoted
+    assert "Budget 2.5 lakh." in quoted
+    assert "Priya signs off." in quoted
+
+
+def test_a_short_sentence_settles_its_decision():
+    gaps = dict(missing_decisions("Launch 15 March. Budget 2.5 lakh. Priya signs off."))
+    assert "dates" not in gaps
+    assert "budget" not in gaps
+    assert "who signs off" not in gaps
