@@ -181,8 +181,11 @@ Gemini, NVIDIA NIM, OpenRouter, Groq or nothing at all:
 | `BRIEFREADY_BASE_URL` | endpoint root. Defaults: `https://generativelanguage.googleapis.com/v1beta` for Gemini, `https://integrate.api.nvidia.com/v1` for the OpenAI path. |
 | `BRIEFREADY_MODEL` | model name. Defaults per provider, and worth setting: model names move faster than this code. |
 
-No key is ever committed to this repository, and `/api/health` reports which
-extractor is live (`stub` or `model:<provider>/<model>`) without exposing the key.
+When neither provider nor base URL is set, the key's own prefix decides
+(`AIza` for Gemini, `nvapi-` for NVIDIA NIM, `sk-or-` for OpenRouter, `gsk_` for
+Groq), so one key pasted into one environment variable is enough. No key is ever
+committed to this repository, and `/api/health` reports which extractor is live
+(`stub` or `model:<provider>/<model>`) without exposing the key.
 
 ## API
 
@@ -284,4 +287,4 @@ cd backend
 python -m pytest -q
 ```
 
-96 passed.
+99 passed.

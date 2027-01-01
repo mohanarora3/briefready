@@ -11,7 +11,8 @@ Gemini, NVIDIA NIM, OpenRouter, Groq or nothing at all:
   BRIEFREADY_API_KEY    the key. With no key nothing changes: the deterministic
                         extractor runs and the app behaves exactly as before.
   BRIEFREADY_PROVIDER   "gemini" (Google's own API) or "openai" (any
-                        OpenAI-compatible endpoint). Inferred from the base URL
+                        OpenAI-compatible endpoint). Inferred from the base URL,
+                        or from the key's own prefix (AIza, nvapi-, sk-or-, gsk_),
                         when it is not set.
   BRIEFREADY_BASE_URL   the endpoint root. Defaults:
                           gemini -> https://generativelanguage.googleapis.com/v1beta
@@ -35,6 +36,16 @@ from .verify import Candidate
 
 MAX_CLAIMS = 40
 TIMEOUT_SECONDS = 25.0
+
+# A key's own prefix usually says which provider issued it, which is what makes
+# "send me either key" work without another round trip. The environment always
+# wins; this only fills in what is not set.
+KEY_PREFIXES = (
+    ("aiza", "gemini", None),
+    ("nvapi-", "openai", "https://integrate.api.nvidia.com/v1"),
+    ("sk-or-", "openai", "https://openrouter.ai/api/v1"),
+    ("gsk_", "openai", "https://api.groq.com/openai/v1"),
+)
 
 DEFAULT_BASE_URL = {
     "gemini": "https://generativelanguage.googleapis.com/v1beta",
@@ -61,6 +72,19 @@ SYSTEM_PROMPT = (
 USER_PROMPT = "The client's message:\n\n{text}"
 
 
+def _key() -> str:
+    return (os.environ.get("BRIEFREADY_API_KEY") or "").strip()
+
+
+def _from_key() -> tuple[str | None, str | None]:
+    """(provider, base URL) implied by the key's prefix, when it says anything."""
+    lowered = _key().casefold()
+    for prefix, provider, base in KEY_PREFIXES:
+        if lowered.startswith(prefix):
+            return provider, base
+    return None, None
+
+
 def _provider() -> str:
     raw = (os.environ.get("BRIEFREADY_PROVIDER") or "").strip().lower()
     if raw in DEFAULT_BASE_URL:
@@ -68,17 +92,22 @@ def _provider() -> str:
     base = (os.environ.get("BRIEFREADY_BASE_URL") or "").strip().lower()
     if "googleapis.com" in base:
         return "gemini"
+    key_provider, _ = _from_key()
+    if key_provider:
+        return key_provider
     return "openai"
 
 
 def settings() -> dict:
     """The current configuration, without the key itself."""
     provider = _provider()
+    _, key_base = _from_key()
+    base = os.environ.get("BRIEFREADY_BASE_URL") or key_base or DEFAULT_BASE_URL[provider]
     return {
         "provider": provider,
-        "base_url": (os.environ.get("BRIEFREADY_BASE_URL") or DEFAULT_BASE_URL[provider]).rstrip("/"),
+        "base_url": base.rstrip("/"),
         "model": os.environ.get("BRIEFREADY_MODEL") or DEFAULT_MODEL[provider],
-        "has_key": bool((os.environ.get("BRIEFREADY_API_KEY") or "").strip()),
+        "has_key": bool(_key()),
     }
 
 
@@ -169,7 +198,7 @@ def extract_claims(text: str) -> tuple[list[Candidate] | None, str, str]:
     reply that did not contain usable claims.
     """
     config = settings()
-    key = (os.environ.get("BRIEFREADY_API_KEY") or "").strip()
+    key = _key()
     if not key:
         return None, "stub", "No model key is set, so the deterministic extractor ran."
     if not (text or "").strip():

@@ -63,3 +63,30 @@ def test_a_claim_without_a_quote_is_dropped():
     raw = json.dumps({"claims": [{"point": "Five pages", "quote": ""}, {"point": "Gallery", "quote": "one of them a gallery"}]})
     claims = _parse_claims(raw)
     assert len(claims) == 1
+
+
+def test_a_gemini_key_prefix_picks_the_gemini_api(monkeypatch):
+    monkeypatch.setenv("BRIEFREADY_API_KEY", "AIza-not-a-real-key")
+    monkeypatch.delenv("BRIEFREADY_PROVIDER", raising=False)
+    monkeypatch.delenv("BRIEFREADY_BASE_URL", raising=False)
+    config = settings()
+    assert config["provider"] == "gemini"
+    assert "googleapis.com" in config["base_url"]
+
+
+def test_an_nvidia_key_prefix_picks_the_nvidia_endpoint(monkeypatch):
+    monkeypatch.setenv("BRIEFREADY_API_KEY", "nvapi-not-a-real-key")
+    monkeypatch.delenv("BRIEFREADY_PROVIDER", raising=False)
+    monkeypatch.delenv("BRIEFREADY_BASE_URL", raising=False)
+    config = settings()
+    assert config["provider"] == "openai"
+    assert "nvidia" in config["base_url"]
+
+
+def test_the_environment_still_wins_over_the_key_prefix(monkeypatch):
+    monkeypatch.setenv("BRIEFREADY_API_KEY", "AIza-not-a-real-key")
+    monkeypatch.setenv("BRIEFREADY_PROVIDER", "openai")
+    monkeypatch.setenv("BRIEFREADY_BASE_URL", "https://example.invalid/v1")
+    config = settings()
+    assert config["provider"] == "openai"
+    assert config["base_url"] == "https://example.invalid/v1"
