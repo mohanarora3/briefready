@@ -428,7 +428,9 @@ export default function App() {
             <p className="footnote">
               {result.meta.claims_seen} candidate claims were extracted from this message and
               checked against it; {result.meta.claims_rejected} failed the quote check and are
-              listed above instead of being shown as confirmed.
+              listed above instead of being shown as confirmed.{" "}
+              {result.meta.model_note ? `${result.meta.model_note} ` : ""}
+              Extractor: {result.meta.extractor}.
             </p>
           </div>
         )}
