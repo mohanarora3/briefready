@@ -37,11 +37,11 @@ import httpx
 from .verify import Candidate
 
 MAX_CLAIMS = 40
-TIMEOUT_SECONDS = 5.0
+TIMEOUT_SECONDS = 12.0
 # Total time one call may spend trying, across models and retries. A page that
 # waits two minutes for a check is worse than a page that says the check did not
 # run, so the whole attempt is on a clock.
-CALL_BUDGET_SECONDS = 6.0
+CALL_BUDGET_SECONDS = 12.0
 CACHE_TTL_SECONDS = 1800.0
 CACHE_MAX_ENTRIES = 128
 
@@ -329,7 +329,7 @@ def _one_completion(
     return response.json()["choices"][0]["message"]["content"]
 
 
-def _raw_completion(system: str, user: str) -> str:
+def _raw_completion(system: str, user: str, budget: float | None = None) -> str:
     """One completion, with a cache, a retry and a second model.
 
     The same pasted text is asked about again and again during a demo, and a free
@@ -345,7 +345,7 @@ def _raw_completion(system: str, user: str) -> str:
     if cached is not None:
         return cached
 
-    deadline = time.time() + CALL_BUDGET_SECONDS
+    deadline = time.time() + (budget or CALL_BUDGET_SECONDS)
     last: Exception | None = None
     for model in _model_candidates(config):
         for attempt in range(2):
@@ -375,7 +375,7 @@ def available() -> bool:
     return bool(_key())
 
 
-def call_json(system: str, user: str) -> tuple[dict | None, str]:
+def call_json(system: str, user: str, budget: float | None = None) -> tuple[dict | None, str]:
     """Ask the configured model for one JSON object.
 
     Returns ``(payload, note)``. ``payload`` is None when no model is configured
@@ -386,7 +386,7 @@ def call_json(system: str, user: str) -> tuple[dict | None, str]:
         return None, "No model key is set, so this check was skipped."
 
     try:
-        raw = _with_retry(lambda: _raw_completion(system, user))
+        raw = _with_retry(lambda: _raw_completion(system, user, budget=budget))
     except Exception as problem:
         return None, f"The check did not run ({_failure_detail(problem)})."
     try:

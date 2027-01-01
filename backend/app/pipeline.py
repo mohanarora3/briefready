@@ -68,7 +68,7 @@ GATE_QUESTIONS = {
 
 # Above this, the provider is slow enough that a second call would cost the page
 # more than the check is worth.
-SLOW_EXTRACTION_SECONDS = 4.0
+SLOW_EXTRACTION_SECONDS = 8.0
 
 QUOTE_RULE = (
     "A point is confirmed only when its quote appears in the pasted text word "

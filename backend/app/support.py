@@ -24,6 +24,7 @@ from __future__ import annotations
 from .model import call_json
 
 SUPPORT_VERDICTS = ("verified", "needs_confirmation", "rejected")
+CHECK_BUDGET_SECONDS = 6.0
 
 SUPPORT_SYSTEM = (
     "You check whether a quoted sentence supports a claim about a client's project. "
@@ -84,7 +85,11 @@ def check_claims(
     """
     if not claims:
         return {}, [], ""
-    payload, note = call_json(CLAIMS_SYSTEM, SUPPORT_USER.format(items=_item_lines(claims)))
+    # The claim check is the one that can be skipped, so it gets a shorter budget
+    # than extraction: the page should answer even when the provider is slow.
+    payload, note = call_json(
+        CLAIMS_SYSTEM, SUPPORT_USER.format(items=_item_lines(claims)), budget=CHECK_BUDGET_SECONDS
+    )
     if payload is None:
         return {}, [], note
     verdicts = _parse_support(payload, len(claims))
