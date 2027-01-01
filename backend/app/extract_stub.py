@@ -279,23 +279,82 @@ NEGATION_MARKERS = (
 )
 
 
+# Keywords that are only a hint: they close a decision only when the sentence
+# also carries a strong signal (a number, a month, or a stronger keyword). This
+# is what stops "product launch" from closing dates and "the layout is designed
+# for 1440 pixel screens" from closing pages.
+WEAK_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "pages and screens": ("layout", "screen", "screens", "dashboard"),
+    "dates": ("launch", "date", "week", "month", "before", "by", "go live", "live"),
+    "accessibility": ("keyboard", "alt text"),
+    "budget": ("quote", "pay", "cost"),
+    "features": ("form", "reviews", "newsletter", "blog"),
+}
+
+# A date is a date when it names one.
+MONTHS = (
+    "january", "february", "march", "april", "may", "june", "july", "august",
+    "september", "october", "november", "december", "jan", "feb", "mar", "apr",
+    "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "diwali", "holi",
+    "eid", "christmas", "navratri", "dussehra", "ramadan", "new year", "onam",
+    "pongal", "baisakhi", "rakhi",
+)
+
+QUESTION_STARTS = (
+    "can you", "could you", "would you", "do you", "are you", "will you",
+    "is there", "are there", "what", "when", "where", "which", "who", "why",
+    "how",
+)
+
+
+def _is_question(sentence: str) -> bool:
+    """A question asks for something; it does not commit to it."""
+    lowered = (sentence or "").strip().casefold()
+    return lowered.endswith("?") or lowered.startswith(QUESTION_STARTS)
+
+
+def _has_date_signal(sentence: str) -> bool:
+    lowered = (sentence or "").casefold()
+    if any(month in lowered for month in MONTHS):
+        return True
+    return any(character.isdigit() for character in lowered)
+
+
+def _strong_hit(sentence: str, label: str, keywords: tuple[str, ...]) -> bool:
+    """Whether this sentence closes the decision, not merely mentions it."""
+    weak = WEAK_KEYWORDS.get(label, ())
+    matched = [keyword for keyword in keywords if mentions(sentence, keyword)]
+    if not matched:
+        return False
+    strong = [keyword for keyword in matched if keyword not in weak]
+    if strong:
+        return True
+    # Only weak keywords matched: one of them needs a strong signal beside it.
+    if label == "dates":
+        return _has_date_signal(sentence)
+    if label == "pages and screens":
+        # A number only counts as a page count when it is attached to "page".
+        # "designed for 1440 pixel screens" is a description, not a decision.
+        return bool(re.search(r"\b\d+\s*(?:web\s*)?pages?\b", sentence, re.IGNORECASE))
+    return False
+
+
 def _defers_or_negates(sentence: str) -> bool:
     lowered = (sentence or "").casefold()
     return any(marker in lowered for marker in NEGATION_MARKERS)
 
 
-def _settles(text: str, keywords: tuple[str, ...]) -> bool:
+def _settles(text: str, label: str, keywords: tuple[str, ...]) -> bool:
     """Whether some sentence both mentions the decision and actually makes it.
 
     A keyword in "Budget is not decided, we will confirm later" is a mention, not
     a decision, so it does not close the gap.
     """
     for sentence in split_sentences(text):
-        if not any(mentions(sentence, keyword) for keyword in keywords):
+        if _is_question(sentence) or _defers_or_negates(sentence):
             continue
-        if _defers_or_negates(sentence):
-            continue
-        return True
+        if _strong_hit(sentence, label, keywords):
+            return True
     return False
 
 
@@ -303,6 +362,6 @@ def missing_decisions(text: str) -> list[tuple[str, str]]:
     """Checklist items the text never decides, as (label, question)."""
     missing: list[tuple[str, str]] = []
     for label, keywords, question in DECISION_CHECKLIST:
-        if not _settles(text, keywords):
+        if not _settles(text, label, keywords):
             missing.append((label, question))
     return missing

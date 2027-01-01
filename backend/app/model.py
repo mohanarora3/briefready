@@ -37,11 +37,11 @@ import httpx
 from .verify import Candidate
 
 MAX_CLAIMS = 40
-TIMEOUT_SECONDS = 20.0
+TIMEOUT_SECONDS = 10.0
 # Total time one call may spend trying, across models and retries. A page that
 # waits two minutes for a check is worse than a page that says the check did not
 # run, so the whole attempt is on a clock.
-CALL_BUDGET_SECONDS = 22.0
+CALL_BUDGET_SECONDS = 9.0
 CACHE_TTL_SECONDS = 1800.0
 CACHE_MAX_ENTRIES = 128
 
@@ -49,7 +49,7 @@ CACHE_MAX_ENTRIES = 128
 # overloaded or rate limited. Same API, same key, so a 429 on one is often not a
 # 429 on another, and a demo does not have to wait out a bad minute.
 FALLBACK_MODELS = {
-    "openai": ("nvidia/nemotron-3.5-lightning-30b-a3b", "z-ai/glm-5.3-flash"),
+    "openai": ("nvidia/nemotron-3.5-lightning-30b-a3b",),
     "gemini": ("gemini-2.5-flash",),
 }
 
@@ -334,7 +334,7 @@ def _raw_completion(system: str, user: str) -> str:
     deadline = time.time() + CALL_BUDGET_SECONDS
     last: Exception | None = None
     for model in _model_candidates(config):
-        for attempt in range(3):
+        for attempt in range(2):
             if time.time() > deadline:
                 break
             try:

@@ -17,6 +17,17 @@ BAKERY = (
 )
 
 
+def use_model(monkeypatch):
+    """Pretend a model is configured, so the claim checks run."""
+    from app.extract_stub import candidates as stub_candidates
+
+    monkeypatch.setattr(
+        pipeline_module,
+        "extract_claims",
+        lambda text: (stub_candidates(text), "model:test/test-model", "The model proposed the claims."),
+    )
+
+
 def stub_claims(verdicts=None, contradictions=None, note=""):
     def _stub(claims):
         return verdicts or {}, contradictions or [], note
@@ -33,6 +44,7 @@ def test_without_a_model_every_confirmed_claim_is_unchecked(monkeypatch):
 
 
 def test_a_claim_the_model_rejects_leaves_the_confirmed_group(monkeypatch):
+    use_model(monkeypatch)
     monkeypatch.setattr(pipeline_module, "check_claims", stub_claims({0: ("rejected", "The quote is about the bakery, not the members area.")}))
     body = pipeline_module.review_text(BAKERY)
     confirmed_points = [point.point for point in body.confirmed]
@@ -43,6 +55,7 @@ def test_a_claim_the_model_rejects_leaves_the_confirmed_group(monkeypatch):
 
 
 def test_a_claim_that_needs_confirmation_becomes_a_question(monkeypatch):
+    use_model(monkeypatch)
     monkeypatch.setattr(pipeline_module, "check_claims", stub_claims({1: ("needs_confirmation", "The quote says five pages, the claim says eight.")}))
     body = pipeline_module.review_text(BAKERY)
     support = [point for point in body.unclear if point.kind == "support"]
@@ -52,6 +65,7 @@ def test_a_claim_that_needs_confirmation_becomes_a_question(monkeypatch):
 
 
 def test_verified_claims_stay_confirmed_and_say_so(monkeypatch):
+    use_model(monkeypatch)
     monkeypatch.setattr(pipeline_module, "check_claims", stub_claims({index: ("verified", "") for index in range(20)}))
     body = pipeline_module.review_text(BAKERY)
     assert body.confirmed
@@ -60,6 +74,7 @@ def test_verified_claims_stay_confirmed_and_say_so(monkeypatch):
 
 
 def test_a_failed_check_leaves_the_gate_verdict_standing(monkeypatch):
+    use_model(monkeypatch)
     monkeypatch.setattr(pipeline_module, "check_claims", stub_claims(note="The check did not run (HTTP 500)."))
     body = pipeline_module.review_text(BAKERY)
     assert body.confirmed
@@ -68,6 +83,7 @@ def test_a_failed_check_leaves_the_gate_verdict_standing(monkeypatch):
 
 
 def test_contradictions_carry_a_severity_and_a_question(monkeypatch):
+    use_model(monkeypatch)
     monkeypatch.setattr(
         pipeline_module,
         "check_claims",
@@ -84,6 +100,7 @@ def test_contradictions_carry_a_severity_and_a_question(monkeypatch):
 
 
 def test_no_contradictions_is_a_normal_answer(monkeypatch):
+    use_model(monkeypatch)
     monkeypatch.setattr(pipeline_module, "check_claims", stub_claims())
     body = pipeline_module.review_text(BAKERY)
     assert body.contradictions == []
@@ -135,16 +152,39 @@ def test_a_deferred_decision_stays_open_with_a_note():
     assert "postpones" in open_items["budget"].note
 
 
-def test_a_partial_answer_from_the_model_keeps_the_decision_open(monkeypatch):
+def test_a_deferred_answer_from_the_model_keeps_the_decision_open(monkeypatch):
     monkeypatch.setattr(
         answers_module,
         "check_answers",
-        lambda pairs: ({0: ("partial", "It names a budget but no amount.")}, ""),
+        lambda pairs: ({0: ("deferred", "It promises an answer later.")}, ""),
     )
-    report = answers_module.fold_answers(BAKERY, "Budget is whatever we agreed before.")
+    report = answers_module.fold_answers(
+        BAKERY, "Budget is something we should nail down with the team."
+    )
     assert not any(item.decision == "budget" for item in report.resolutions)
     open_items = {question.item: question for question in report.still_open}
-    assert "partial" in open_items["budget"].note
+    assert "deferred" in open_items["budget"].note
+
+
+def test_a_plainly_stated_answer_resolves_even_if_the_model_wanted_more(monkeypatch):
+    """A client who answers the question has answered it; 'partial' is not a refusal."""
+    monkeypatch.setattr(
+        answers_module,
+        "check_answers",
+        lambda pairs: ({0: ("partial", "It names the host but not the domain.")}, ""),
+    )
+    report = answers_module.fold_answers(
+        BAKERY, "Hosting is on the GoDaddy account we already pay for."
+    )
+    decisions = {item.decision for item in report.resolutions}
+    assert "hosting and domain" in decisions
+    assert report.resolutions[0].verdict == "partial"
+
+
+def test_i_will_sign_off_resolves_the_sign_off_decision():
+    report = answers_module.fold_answers(BAKERY, "I will sign off at the end.")
+    decisions = {item.decision for item in report.resolutions}
+    assert "who signs off" in decisions
 
 
 def test_answers_parsing_drops_verdicts_it_cannot_use(monkeypatch):

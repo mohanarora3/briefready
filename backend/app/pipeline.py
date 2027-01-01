@@ -112,9 +112,18 @@ def review_text(text: str) -> ReviewResponse:
     # asks whether each surviving quote actually carries its claim. It can only
     # take confidence away: a claim that is not verified leaves the confirmed
     # group and becomes a question.
-    verdicts, contradictions_raw, support_note = check_claims(
-        [(point.point, point.quote) for point in confirmed]
-    )
+    # No point spending the second call when the first one already failed: the
+    # page answers sooner and says what it skipped.
+    if extractor == "stub":
+        verdicts, contradictions_raw, support_note = (
+            {},
+            [],
+            "The model did not run for extraction, so the claim check was skipped.",
+        )
+    else:
+        verdicts, contradictions_raw, support_note = check_claims(
+            [(point.point, point.quote) for point in confirmed]
+        )
     supported: list[ConfirmedPoint] = []
     support_unclear: list[UnclearPoint] = []
     for index, point in enumerate(confirmed):

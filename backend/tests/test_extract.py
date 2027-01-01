@@ -137,3 +137,30 @@ def test_a_short_sentence_settles_its_decision():
     assert "dates" not in gaps
     assert "budget" not in gaps
     assert "who signs off" not in gaps
+
+
+def test_a_question_does_not_close_a_decision():
+    """'Can you send a quote?' asks for a price, it does not set a budget."""
+    gaps = dict(missing_decisions("We need a website. Can you send a quote?"))
+    assert "budget" in gaps
+
+
+def test_a_description_of_what_exists_does_not_close_a_decision():
+    text = (
+        "The product launch is coming. The layout is designed for 1440 pixel screens. "
+        "Keyboard shortcuts are important to us."
+    )
+    gaps = dict(missing_decisions(text))
+    assert "dates" in gaps
+    assert "pages and screens" in gaps
+    assert "accessibility" in gaps
+
+
+def test_a_real_page_count_still_closes_pages():
+    gaps = dict(missing_decisions("We need a site with 8 pages."))
+    assert "pages and screens" not in gaps
+
+
+def test_a_named_date_still_closes_dates():
+    for text in ("Launch 15 March.", "We want it live before Diwali.", "The deadline is 20 January."):
+        assert "dates" not in dict(missing_decisions(text)), text

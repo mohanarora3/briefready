@@ -90,6 +90,14 @@ DEFERRAL_MARKERS = (
     "we'll see",
     "we will see",
     "defer",
+    "whatever we agreed",
+    "as before",
+    "same as before",
+    "you know",
+    "no strong view",
+    "not a priority",
+    "figure it out",
+    "we'll figure",
     "after the",
     "next week",
     "in a while",
@@ -169,7 +177,10 @@ def fold_answers(text: str, answers: str) -> AnswersResponse:
     resolutions: list[Resolution] = []
     for index, (gap, sentence) in enumerate(candidates):
         verdict, reason = verdicts.get(index, ("settled", ""))
-        if verdict == "settled":
+        # Only an explicit deferral keeps a plainly stated answer open. "Partial"
+        # means the model wanted more detail, and the client still answered the
+        # question they were asked; treating that as unresolved lost real answers.
+        if verdict in ("settled", "partial"):
             resolutions.append(
                 Resolution(
                     id=gap.id.replace("gap-", "res-"),
@@ -177,7 +188,7 @@ def fold_answers(text: str, answers: str) -> AnswersResponse:
                     question=gap.question,
                     answer=sentence,
                     span=span_or_none(answers, sentence),
-                    verdict="settled",
+                    verdict=verdict,
                 )
             )
             continue

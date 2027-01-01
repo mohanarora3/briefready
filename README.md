@@ -109,7 +109,9 @@ was skipped and why.
 One provider call covers both checks, and the call is built to survive a free
 tier: an answer is cached on the exact prompt for half an hour, a 429, 529 or
 timeout is retried with backoff, a model that keeps failing hands over to a second
-model on the same provider, and the whole attempt runs on a 22-second clock. A
+model on the same provider, and the whole attempt runs on a 9-second clock, so a
+review answers inside about 25 seconds even when the provider is slow, and falls
+back to the rules engine rather than waiting. A
 repeated demo message therefore costs nothing and never waits.
 
 ## Answers that do not count
@@ -124,7 +126,9 @@ budget later" settles nothing. So a reply resolves a decision only when
    decision (`settled`), rather than touching it (`partial`) or postponing it
    (`deferred`).
 
-Anything short of settled stays open with a note quoting the sentence, and the
+A deferral stays open with a note quoting the sentence; a partial answer still
+resolves, because a client who answers the question has answered it. Anything
+short of that stays open with a note, and the
 answers box lists those under "Kept open on purpose". Only lines that read like a
 request ("also", "can we", "add", "instead" and similar) can appear as a scope
 change, so a thank-you never becomes new work.
@@ -211,8 +215,12 @@ What the deterministic extractor does with real text:
   client. A decision that is only mentioned is not settled: "Budget is not decided,
   we will confirm later", "Hosting we do not know yet" and "Launch is soon" all stay
   open, because wrongly closing a gap hides a question the developer needed to ask.
-  A sentence of three words still becomes a candidate, so "Launch 15 March." and
-  "Budget 2.5 lakh." are not lost.
+  A question does not close a decision ("Can you send a quote?" is not a budget), and
+  neither does a description of something that exists ("the layout is designed for
+  1440 pixel screens", "product launch", "keyboard shortcuts"). Weak keywords need a
+  strong signal beside them: a number attached to "page", a month or festival name
+  for a date. A sentence of three words still becomes a candidate, so "Launch 15
+  March." and "Budget 2.5 lakh." are not lost.
 
 ## The model call
 
@@ -337,4 +345,4 @@ cd backend
 python -m pytest -q
 ```
 
-124 passed.
+130 passed.
