@@ -173,7 +173,7 @@ def test_an_overloaded_model_hands_over_to_the_next_one(monkeypatch):
 
     def one_completion(config, key, model, system, user, budget=None):
         tried.append(model)
-        if len(tried) <= 3:  # the first model keeps failing
+        if len(tried) <= 2:  # the first two models are busy
             request = httpx.Request("POST", "https://example.invalid")
             response = httpx.Response(529, request=request, text="overloaded")
             raise httpx.HTTPStatusError("overloaded", request=request, response=response)

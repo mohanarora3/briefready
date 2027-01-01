@@ -39,11 +39,11 @@ import httpx
 from .verify import Candidate
 
 MAX_CLAIMS = 40
-TIMEOUT_SECONDS = 15.0
+TIMEOUT_SECONDS = 6.0
 # Total time one call may spend trying, across models and retries. A page that
 # waits two minutes for a check is worse than a page that says the check did not
 # run, so the whole attempt is on a clock.
-CALL_BUDGET_SECONDS = 15.0
+CALL_BUDGET_SECONDS = 18.0
 CACHE_TTL_SECONDS = 1800.0
 CACHE_MAX_ENTRIES = 128
 
@@ -344,8 +344,11 @@ def _attempt(system: str, user: str, budget: float) -> str:
     key = _key()
     deadline = time.time() + budget
     last: Exception | None = None
+    # One attempt per model beats two attempts on one model: the models are served
+    # from different pools, so a busy one is worth stepping past rather than
+    # waiting on again.
     for model in _model_candidates(config):
-        for attempt in range(2):
+        for attempt in range(1):
             remaining = deadline - time.time()
             if remaining <= 0.5:
                 break
@@ -381,8 +384,11 @@ def _raw_completion(system: str, user: str, budget: float | None = None) -> str:
 
     deadline = time.time() + (budget or CALL_BUDGET_SECONDS)
     last: Exception | None = None
+    # One attempt per model beats two attempts on one model: the models are served
+    # from different pools, so a busy one is worth stepping past rather than
+    # waiting on again.
     for model in _model_candidates(config):
-        for attempt in range(2):
+        for attempt in range(1):
             if time.time() > deadline:
                 break
             remaining = deadline - time.time()
