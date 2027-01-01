@@ -78,3 +78,38 @@ def test_one_sentence_with_two_requests_is_split_into_both():
     assert "changed" in by_status
     assert "eight pages" in by_status["changed"].text
     assert by_status["changed"].against.startswith("It should have five pages")
+
+
+def test_a_rewritten_date_is_a_change_once_the_model_looks_at_it(monkeypatch):
+    """Word for word, "launch moves to 20 January" shares nothing with the agreement."""
+    import app.scope as scope_module
+
+    original = "It should have five pages, one of them a gallery. We want it live before the Winter deadline."
+    report = compare_scope(original, "Launch moves to 20 January.")
+    assert report.items[0].status == "new"
+
+    monkeypatch.setattr(
+        scope_module,
+        "check_scope",
+        lambda lines, items: ({0: {"status": "changed", "against": 1, "reason": "It replaces the date."}}, ""),
+    )
+    refined, note = scope_module.refine_scope(report, original, "Launch moves to 20 January.")
+    assert refined.items[0].status == "changed"
+    assert refined.items[0].against.startswith("We want it live")
+    assert refined.items[0].needs_approval is True
+    assert refined.counts.changed == 1
+    assert refined.counts.new == 0
+    assert note == ""
+
+
+def test_without_a_model_the_word_for_word_result_stands(monkeypatch):
+    import app.scope as scope_module
+
+    original = "We want it live before the Winter deadline."
+    report = compare_scope(original, "Launch moves to 20 January.")
+    monkeypatch.setattr(
+        scope_module, "check_scope", lambda lines, items: ({}, "No model key is set, so this check was skipped.")
+    )
+    refined, note = scope_module.refine_scope(report, original, "Launch moves to 20 January.")
+    assert refined.items[0].status == "new"
+    assert "skipped" in note

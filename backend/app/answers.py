@@ -23,7 +23,7 @@ from .schema import (
     ReviewMeta,
     TraceItem,
 )
-from .scope import compare_scope
+from .scope import compare_scope, refine_scope
 from .support import check_answers
 from .verify import verify_quote
 
@@ -96,6 +96,36 @@ DEFERRAL_MARKERS = (
 )
 
 
+# Language that makes a line a request rather than an answer or a thank-you. A
+# reply is mostly answers; only the lines that ask for something can change scope.
+REQUEST_MARKERS = (
+    "also",
+    "add ",
+    "can we",
+    "could we",
+    "please",
+    "we need",
+    "we want",
+    "instead",
+    "more ",
+    "extra",
+    "another",
+    "change ",
+    "make it",
+    "swap",
+    "replace",
+    "increase",
+    "reduce",
+    "as well",
+    "would like",
+)
+
+
+def _is_request(sentence: str) -> bool:
+    lowered = (sentence or "").casefold()
+    return len(lowered.split()) >= 4 and any(marker in lowered for marker in REQUEST_MARKERS)
+
+
 def _defers(sentence: str) -> bool:
     """Whether the sentence only postpones the decision."""
     lowered = (sentence or "").casefold()
@@ -166,7 +196,8 @@ def fold_answers(text: str, answers: str) -> AnswersResponse:
         if question.id in notes:
             question.note = notes[question.id]
 
-    scope = compare_scope(text, answers)
+    scope, scope_note = refine_scope(compare_scope(text, answers), text, answers)
+
     def _bare(text: str) -> str:
         return (text or "").strip(" .,;:!?").casefold()
 
@@ -174,7 +205,9 @@ def fold_answers(text: str, answers: str) -> AnswersResponse:
     new_requests = [
         item
         for item in scope.items
-        if item.status in ("new", "changed") and _bare(item.text) not in answered
+        if item.status in ("new", "changed")
+        and _bare(item.text) not in answered
+        and _is_request(item.text)
     ]
 
     decisions_total = len(base.missing) + (11 - len(base.missing))
@@ -255,7 +288,9 @@ def fold_answers(text: str, answers: str) -> AnswersResponse:
     return AnswersResponse(
         resolutions=resolutions,
         still_open=still_open,
-        validation_note=validation_note,
+        validation_note=" ".join(
+            part for part in (validation_note, scope_note) if part
+        ),
         new_requests=new_requests,
         brief_sections=sections,
         readiness=report,

@@ -86,6 +86,43 @@ add it up and check it. The score is a completeness indicator: it says how much 
 the brief is settled and checkable, and the interface says next to the number that it
 is not a prediction that the project will go well.
 
+## The second check: does the quote carry the claim?
+
+The gate answers one question, and it is not the whole question: a quote can exist
+and still not support the claim built on it. So when a model is configured, two
+more checks run on the claims the gate already confirmed, and they can only take
+confidence away.
+
+- **Support.** One batched call asks, for each confirmed claim, whether the quoted
+  sentence read plainly says what the claim says: `verified`, `needs_confirmation`
+  or `rejected`. A claim that is not verified leaves **Confirmed** and becomes a
+  question, so the page never shows an agreement the quote does not carry. Every
+  confirmed line is labelled `model-checked` or `quote only`.
+- **Contradictions.** A second call looks for two confirmed claims that cannot both
+  be true, and returns the severity, the reason and the question that settles it.
+  An empty list is the normal answer. If nothing contradicts, nothing is shown.
+
+Both are optional and neither can break the page: with no key, or on any error or
+timeout, the review carries on with the gate's verdict alone and says which check
+was skipped and why.
+
+## Answers that do not count
+
+A reply is not an answer just because it mentions the topic. "We can discuss the
+budget later" settles nothing. So a reply resolves a decision only when
+
+1. the sentence names the decision and survives the quote gate,
+2. it does not merely postpone (a fixed list of deferral words catches "later",
+   "we will discuss", "not sure", "TBD" and the like), and
+3. when a model is configured, the model agrees the sentence actually gives the
+   decision (`settled`), rather than touching it (`partial`) or postponing it
+   (`deferred`).
+
+Anything short of settled stays open with a note quoting the sentence, and the
+answers box lists those under "Kept open on purpose". Only lines that read like a
+request ("also", "can we", "add", "instead" and similar) can appear as a scope
+change, so a thank-you never becomes new work.
+
 ## Priorities
 
 Every question carries a level and one line saying why it matters:
@@ -193,7 +230,7 @@ committed to this repository, and `/api/health` reports which extractor is live
 
 ```json
 {
-  "confirmed": [{ "id": "req-1", "point": "...", "quote": "...", "span": [0, 37], "line": 1 }],
+  "confirmed": [{ "id": "req-1", "point": "...", "quote": "...", "span": [0, 37], "line": 1, "support": "verified" }],
   "unclear":   [{ "id": "vague-1", "point": "...", "reason": "...", "question": "...", "kind": "vague", "priority": "important", "why": "...", "span": [88, 118] }],
   "missing":   [{ "id": "gap-budget", "item": "budget", "question": "...", "priority": "important", "why": "..." }],
   "rejected":  [{ "point": "...", "quote": "...", "reason": "..." }],
@@ -204,6 +241,7 @@ committed to this repository, and `/api/health` reports which extractor is live
   "readiness": { "score": 26, "band": "not ready to build", "rubric": [{ "label": "Decisions settled", "weight": 35, "earned": 9.5, "detail": "...", "fix": "..." }], "next_steps": [{ "question_id": "gap-features", "action": "...", "priority": "critical", "gain": 15 }], "disclaimer": "..." },
   "acceptance": [{ "id": "req-2", "requirement": "...", "quote": "...", "status": "proposed", "criteria": ["..."] }],
   "trace": [{ "id": "req-1", "label": "...", "kind": "requirement", "status": "confirmed", "source": "message", "quote": "...", "span": [0, 37], "line": 1 }],
+  "contradictions": [{ "a": "...", "b": "...", "severity": "high", "question": "...", "reason": "..." }],
   "meta": { "extractor": "stub", "quote_rule": "...", "claims_seen": 5, "claims_rejected": 1, "model_note": "..." }
 }
 ```
@@ -227,6 +265,7 @@ backend/
   app/readiness.py      the score and its rubric
   app/criteria.py       proposed acceptance criteria per requirement
   app/trace.py          where every brief line came from
+  app/support.py        the model checks: support, contradictions, answers, scope
   app/scope.py          the agreed brief against a later request
   app/answers.py        the client's reply folded back in
   app/pipeline.py       the review pipeline in one place
@@ -287,4 +326,4 @@ cd backend
 python -m pytest -q
 ```
 
-99 passed.
+116 passed.

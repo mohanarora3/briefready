@@ -23,6 +23,7 @@ import re
 from .extract_stub import split_sentences
 from .locate import span_or_none
 from .schema import ScopeCounts, ScopeItem, ScopeReport
+from .support import check_scope
 from .verify import verify_quote
 
 RULE = (
@@ -161,3 +162,64 @@ def compare_scope(original: str, request: str) -> ScopeReport:
         summary += f" {counts.unverified} line(s) were too short to check."
 
     return ScopeReport(items=items, counts=counts, summary=summary, rule=RULE)
+
+
+def _recount(report: ScopeReport) -> ScopeReport:
+    counts = ScopeCounts()
+    for item in report.items:
+        setattr(counts, item.status, getattr(counts, item.status) + 1)
+    counts.needs_approval = counts.changed + counts.new
+    summary = (
+        f"{counts.new} new, {counts.changed} changed, {counts.already_agreed} already agreed. "
+        f"{counts.needs_approval} of these need the client's written approval before they "
+        "join the brief."
+    )
+    if counts.unverified:
+        summary += f" {counts.unverified} line(s) were too short to check."
+    report.counts = counts
+    report.summary = summary
+    return report
+
+
+def refine_scope(report: ScopeReport, original: str, request: str) -> tuple[ScopeReport, str]:
+    """Second pass: ask the model what the word-for-word check could not tell.
+
+    The gate can see a repeat and cannot see a change: "launch moves to 20 January"
+    shares almost nothing with "live before the winter deadline", and it is a
+    change to exactly that line. So the model is asked only about the lines the
+    gate could not place, and only about which agreed line each one touches.
+    Without a key the deterministic result stands and the note says so.
+    """
+    checkable = [item for item in report.items if item.status in ("new", "changed")]
+    if not checkable:
+        return report, ""
+
+    original_lines = split_sentences(original)
+    verdicts, note = check_scope(original_lines, [item.text for item in checkable])
+    if not verdicts:
+        return report, note
+
+    for index, item in enumerate(checkable):
+        verdict = verdicts.get(index)
+        if verdict is None:
+            continue
+        item.status = verdict["status"]
+        if verdict["status"] == "changed" and verdict["against"] is not None:
+            against = original_lines[verdict["against"]]
+            item.against = against
+            item.against_span = span_or_none(original, against)
+            item.reason = verdict["reason"] or (
+                "It changes something already agreed, so the line it replaces has to be agreed again."
+            )
+        elif verdict["status"] == "new":
+            item.against = ""
+            item.against_span = None
+            item.reason = verdict["reason"] or "Nothing in the original agreement covers this, so it is new work."
+        else:
+            item.against = ""
+            item.against_span = None
+            item.reason = verdict["reason"] or "The original agreement already covers this."
+        item.needs_approval = item.status in ("changed", "new")
+
+    _recount(report)
+    return report, ""

@@ -180,3 +180,64 @@ def check_answers(pairs: list[tuple[str, str]]) -> tuple[dict[int, tuple[str, st
     if not verdicts:
         return {}, "The answer check returned nothing usable, so the keyword match stands."
     return verdicts, ""
+
+
+SCOPE_STATUSES = ("already_agreed", "changed", "new")
+
+SCOPE_SYSTEM = (
+    "You compare one line of a later client request with the original agreement. "
+    "Decide exactly one:\n"
+    "- already_agreed: the original already covers this, in these words or in substance.\n"
+    "- changed: it modifies one of the original lines. Say which one by its number.\n"
+    "- new: nothing in the original agreement covers it.\n"
+    "A new date, a new number, a new quantity or a swapped feature is changed, not new, "
+    "when the original line already covered that part of the work. Examples: 'Launch moves "
+    "to 20 January' against 'live before the Winter deadline' is changed; 'make the gallery "
+    "20 photos' against 'a gallery' is changed; 'add an admin dashboard' is new.\n"
+    'Reply with JSON only: {"checks":[{"index":1,"status":"changed","against":2,'
+    '"reason":"one short sentence"}]}'
+)
+
+SCOPE_USER = "Original agreement:\n{original}\n\nLines to classify:\n{items}"
+
+
+def check_scope(
+    original_lines: list[str], items: list[str]
+) -> tuple[dict[int, dict], str]:
+    """Ask the model how each later-request line relates to the agreement."""
+    if not items or not original_lines:
+        return {}, ""
+    original = "\n".join(f"{index + 1}. {line}" for index, line in enumerate(original_lines))
+    listing = "\n".join(f'{index + 1}. "{text}"' for index, text in enumerate(items))
+    payload, note = call_json(SCOPE_SYSTEM, SCOPE_USER.format(original=original, items=listing))
+    if payload is None:
+        return {}, note
+
+    verdicts: dict[int, dict] = {}
+    for entry in payload.get("checks") or []:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            index = int(entry.get("index")) - 1
+        except (TypeError, ValueError):
+            continue
+        status = str(entry.get("status") or "").strip().lower()
+        if index < 0 or index >= len(items) or status not in SCOPE_STATUSES:
+            continue
+        against = entry.get("against")
+        try:
+            against_index = int(against) - 1 if against is not None else None
+        except (TypeError, ValueError):
+            against_index = None
+        if against_index is not None and not (0 <= against_index < len(original_lines)):
+            against_index = None
+        if status == "changed" and against_index is None:
+            continue
+        verdicts[index] = {
+            "status": status,
+            "against": against_index,
+            "reason": str(entry.get("reason") or "").strip(),
+        }
+    if not verdicts:
+        return {}, "The scope check returned nothing usable, so the word-for-word result stands."
+    return verdicts, ""

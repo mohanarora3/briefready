@@ -73,3 +73,16 @@ def test_the_trace_shows_the_answer_as_the_source():
     assert resolved
     assert all(item.source == "reply" for item in resolved)
     assert all(item.quote for item in resolved)
+
+
+def test_a_thank_you_line_is_not_a_scope_change():
+    report = fold_answers(BAKERY, REPLY + " Thanks for the questions, this is clear.")
+    texts = " ".join(item.text for item in report.new_requests).lower()
+    assert "thanks" not in texts
+
+
+def test_the_sentences_that_answered_questions_are_not_new_requests():
+    report = fold_answers(BAKERY, REPLY)
+    answers = {item.answer.strip(" .") for item in report.resolutions}
+    for item in report.new_requests:
+        assert item.text.strip(" .") not in answers

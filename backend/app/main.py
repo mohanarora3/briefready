@@ -33,7 +33,7 @@ from .schema import (
     ScopeReport,
     ScopeRequest,
 )
-from .scope import compare_scope
+from .scope import compare_scope, refine_scope
 
 app = FastAPI(title="BriefReady API", version="0.3.0")
 
@@ -57,7 +57,10 @@ def review(request: ReviewRequest) -> ReviewResponse:
 
 @app.post("/api/scope", response_model=ScopeReport)
 def scope(request: ScopeRequest) -> ScopeReport:
-    return compare_scope(request.original, request.request)
+    report, _note = refine_scope(
+        compare_scope(request.original, request.request), request.original, request.request
+    )
+    return report
 
 
 @app.post("/api/answers", response_model=AnswersResponse)
