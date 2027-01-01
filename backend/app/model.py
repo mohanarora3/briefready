@@ -199,6 +199,34 @@ def _call_openai(config: dict, key: str, text: str) -> str:
     return data["choices"][0]["message"]["content"]
 
 
+RETRY_STATUS = (408, 409, 425, 429, 500, 502, 503, 504, 529)
+
+
+def _retryable(problem: Exception) -> bool:
+    """Whether trying again could work: an overload, a rate limit or a timeout.
+
+    A 400, 401, 403, 404 or 410 is an answer, not a hiccup, so it is not retried.
+    """
+    status = getattr(getattr(problem, "response", None), "status_code", None)
+    if status is None:
+        return True  # timeouts and connection errors are worth one more try
+    return status in RETRY_STATUS
+
+
+def _with_retry(call, attempts: int = 3):
+    """Call the provider, retrying the failures that are worth retrying."""
+    last: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            return call()
+        except Exception as problem:
+            last = problem
+            if attempt == attempts - 1 or not _retryable(problem):
+                break
+            time.sleep(1.5 * (attempt + 1))
+    raise last if last else RuntimeError("no attempt was made")
+
+
 def _failure_detail(problem: Exception) -> str:
     """A short, safe description of a failed call: status and the provider's line.
 
@@ -264,19 +292,10 @@ def call_json(system: str, user: str) -> tuple[dict | None, str]:
     if not available():
         return None, "No model key is set, so this check was skipped."
 
-    # One retry: a free provider tier answers 429 or times out under load, and a
-    # check that silently disappears is worse than one that costs a second try.
-    last: Exception | None = None
-    for attempt in range(2):
-        try:
-            raw = _raw_completion(system, user)
-            break
-        except Exception as problem:
-            last = problem
-            if attempt == 0:
-                time.sleep(1.5)
-    else:
-        return None, f"The check did not run ({_failure_detail(last) if last else 'unknown error'})."
+    try:
+        raw = _with_retry(lambda: _raw_completion(system, user))
+    except Exception as problem:
+        return None, f"The check did not run ({_failure_detail(problem)})."
     try:
         payload = json.loads(_strip_fences(raw))
     except (ValueError, TypeError):
@@ -301,7 +320,7 @@ def extract_claims(text: str) -> tuple[list[Candidate] | None, str, str]:
         return None, "stub", "Nothing to read, so the deterministic extractor ran."
 
     try:
-        raw = _raw_completion(SYSTEM_PROMPT, USER_PROMPT.format(text=text))
+        raw = _with_retry(lambda: _raw_completion(SYSTEM_PROMPT, USER_PROMPT.format(text=text)))
     except Exception as problem:  # a provider outage must never break the page
         detail = _failure_detail(problem)
         return (

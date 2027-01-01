@@ -90,3 +90,50 @@ def test_the_environment_still_wins_over_the_key_prefix(monkeypatch):
     config = settings()
     assert config["provider"] == "openai"
     assert config["base_url"] == "https://example.invalid/v1"
+
+
+def test_an_overloaded_provider_is_retried(monkeypatch):
+    """A 529 from the provider is a hiccup, not an answer."""
+    import httpx
+
+    from app import model as model_module
+
+    calls = {"n": 0}
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] < 3:
+            request = httpx.Request("POST", "https://example.invalid")
+            response = httpx.Response(529, request=request, text="overloaded")
+            raise httpx.HTTPStatusError("overloaded", request=request, response=response)
+        return '{"claims":[{"point":"Five pages","quote":"five pages"}]}'
+
+    monkeypatch.setenv("BRIEFREADY_API_KEY", "nvapi-not-a-real-key")
+    monkeypatch.setattr(model_module, "_raw_completion", lambda system, user: flaky())
+    monkeypatch.setattr(model_module.time, "sleep", lambda seconds: None)
+    claims, extractor, note = model_module.extract_claims("It has five pages.")
+    assert claims
+    assert calls["n"] == 3
+    assert extractor.startswith("model:")
+
+
+def test_a_bad_request_is_not_retried(monkeypatch):
+    import httpx
+
+    from app import model as model_module
+
+    calls = {"n": 0}
+
+    def rejected():
+        calls["n"] += 1
+        request = httpx.Request("POST", "https://example.invalid")
+        response = httpx.Response(400, request=request, text="bad body")
+        raise httpx.HTTPStatusError("bad request", request=request, response=response)
+
+    monkeypatch.setenv("BRIEFREADY_API_KEY", "nvapi-not-a-real-key")
+    monkeypatch.setattr(model_module, "_raw_completion", lambda system, user: rejected())
+    monkeypatch.setattr(model_module.time, "sleep", lambda seconds: None)
+    claims, extractor, note = model_module.extract_claims("It has five pages.")
+    assert claims is None
+    assert calls["n"] == 1
+    assert "HTTP 400" in note
