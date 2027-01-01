@@ -1,0 +1,27 @@
+name: Keep BriefReady warm
+
+on:
+  schedule:
+    # Offset from the top of the hour to reduce schedule delays.
+    - cron: '2,12,22,32,42,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  keep-warm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Check health during the judging window
+        run: |
+          # Computed from the official Round 2 close and seven-day results limit.
+          cutoff='2027-01-09T10:00:00'
+          now="$(TZ=Asia/Kolkata date +%Y-%m-%dT%H:%M:%S)"
+          if [[ "$now" < "$cutoff" ]]; then
+            curl --fail --silent --show-error --max-time 20 \
+              https://briefready-l9a2.onrender.com/api/health
+          else
+            echo "Keepalive cutoff reached at $cutoff IST; no request sent."
+          fi
