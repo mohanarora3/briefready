@@ -1908,6 +1908,13 @@ main {
     display: none;
   }
 
+  /* A table caption keeps a table-caption box even when the table is a block,
+     which squeezes it to one word per line on a phone. */
+  .rubric caption {
+    display: block;
+    width: auto;
+  }
+
   .rubric,
   .rubric tbody,
   .rubric tfoot,
