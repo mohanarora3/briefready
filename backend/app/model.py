@@ -232,8 +232,13 @@ def _retryable(problem: Exception) -> bool:
     return status in RETRY_STATUS
 
 
-def _with_retry(call, attempts: int = 3):
-    """Call the provider, retrying the failures that are worth retrying."""
+def _with_retry(call, attempts: int = 1):
+    """Call the provider once.
+
+    Retrying lives inside `_raw_completion`, where it shares one time budget with
+    the model failover. Retrying out here would multiply that budget, which is how
+    a 10-second cap turned into 35 seconds.
+    """
     last: Exception | None = None
     for attempt in range(attempts):
         try:

@@ -103,7 +103,7 @@ def test_an_overloaded_provider_is_retried(monkeypatch):
 
     calls = {"n": 0}
 
-    def flaky():
+    def flaky(config, key, model, system, user, budget=None):
         calls["n"] += 1
         if calls["n"] < 3:
             request = httpx.Request("POST", "https://example.invalid")
@@ -112,7 +112,7 @@ def test_an_overloaded_provider_is_retried(monkeypatch):
         return '{"claims":[{"point":"Five pages","quote":"five pages"}]}'
 
     monkeypatch.setenv("BRIEFREADY_API_KEY", "nvapi-not-a-real-key")
-    monkeypatch.setattr(model_module, "_raw_completion", lambda system, user: flaky())
+    monkeypatch.setattr(model_module, "_one_completion", flaky)
     monkeypatch.setattr(model_module.time, "sleep", lambda seconds: None)
     claims, extractor, note = model_module.extract_claims("It has five pages.")
     assert claims
@@ -127,14 +127,14 @@ def test_a_bad_request_is_not_retried(monkeypatch):
 
     calls = {"n": 0}
 
-    def rejected():
+    def rejected(config, key, model, system, user, budget=None):
         calls["n"] += 1
         request = httpx.Request("POST", "https://example.invalid")
         response = httpx.Response(400, request=request, text="bad body")
         raise httpx.HTTPStatusError("bad request", request=request, response=response)
 
     monkeypatch.setenv("BRIEFREADY_API_KEY", "nvapi-not-a-real-key")
-    monkeypatch.setattr(model_module, "_raw_completion", lambda system, user: rejected())
+    monkeypatch.setattr(model_module, "_one_completion", rejected)
     monkeypatch.setattr(model_module.time, "sleep", lambda seconds: None)
     claims, extractor, note = model_module.extract_claims("It has five pages.")
     assert claims is None
