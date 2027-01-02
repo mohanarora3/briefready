@@ -22,6 +22,7 @@ import re
 import time
 
 from .criteria import PROPOSED_LABEL, acceptance_criteria
+from .categories import CATEGORY_NOTE, category_question, detect_category
 from .contradictions import deterministic_contradictions
 from .extract_stub import (
     DECISION_CHECKLIST,
@@ -212,11 +213,13 @@ def review_text(text: str) -> ReviewResponse:
             )
         )
 
+    # The eleven decisions are fixed; the wording follows the kind of project.
+    category = detect_category(text)
     missing = [
         MissingItem(
             id=f"gap-{_slug(label)}",
             item=label,
-            question=question,
+            question=category_question(category, label, question),
             priority=DECISION_PRIORITY.get(label, "important"),
             why=DECISION_WHY.get(label, "It changes what gets built."),
         )
@@ -351,6 +354,8 @@ def review_text(text: str) -> ReviewResponse:
                 else ""
             ),
             contradiction_note=contradiction_note,
+            category=category,
+            category_note=CATEGORY_NOTE.get(category, ""),
         ),
         question_details=questions,
         readiness=report,

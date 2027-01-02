@@ -159,6 +159,10 @@ class ReviewMeta(BaseModel):
     model_note: str = ""
     support_note: str = ""
     contradiction_note: str = ""
+    # The kind of project the message reads like ("e-commerce", "event", "saas",
+    # "portfolio"), and one line saying how that changed the questions.
+    category: str = ""
+    category_note: str = ""
 
 
 class ReviewResponse(BaseModel):

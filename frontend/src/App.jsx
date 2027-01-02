@@ -315,6 +315,7 @@ export default function App() {
                 />
                 <QuestionsCard
                   questions={result.question_details}
+                  categoryNote={result.meta.category_note}
                   onCopy={() => copy("questions", questionsToText(result.question_details))}
                   copied={copied === "questions"}
                 />

@@ -220,3 +220,25 @@ def test_a_pair_the_model_and_the_rules_both_found_is_reported_once(monkeypatch)
     questions = [item.question for item in body.contradictions]
     assert "Both dates?" not in questions
     assert len(body.contradictions) == 4
+
+
+def test_a_free_plan_beside_paid_tiers_asks_about_the_tiers():
+    found = deterministic_contradictions(
+        [
+            ("free only", "The app launches with a free plan only, no paid tiers at all."),
+            ("paid tiers", "Billing must be in the first version, with three paid tiers from day one."),
+        ]
+    )
+    assert [item["rule"] for item in found] == ["polarity"]
+    assert "paid tiers" in found[0]["question"]
+
+
+def test_a_bare_number_inherits_the_currency_of_the_message():
+    found = deterministic_contradictions(
+        [
+            ("budget 40,000", "Our budget is fixed at 40,000 rupees and cannot go up."),
+            ("budget 120,000", "We can stretch the budget to 120,000 if the design is good."),
+        ]
+    )
+    assert "₹40,000" in found[0]["question"] and "₹120,000" in found[0]["question"]
+    assert "$" not in found[0]["reason"]

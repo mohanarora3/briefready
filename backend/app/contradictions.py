@@ -100,9 +100,10 @@ TOPICS: dict[str, tuple[str, ...]] = {
     "shopify": ("shopify",),
     "wix": ("wix",),
     "cms": ("cms", "content management system"),
-    "payments": ("payment", "payments", "payments step", "checkout", "stripe",
-                 "razorpay", "paypal", "billing", "paid tier", "paid plan",
-                 "paid tiers", "paid plans", "subscription"),
+    "payments": ("payment", "payments", "payment step", "checkout", "stripe",
+                 "razorpay", "paypal", "gateway"),
+    "billing": ("billing", "paid tier", "paid tiers", "paid plan", "paid plans",
+                "paid subscription", "subscription", "paid"),
     "ios": ("ios", "iphone", "app store"),
     "android": ("android",),
     "desktop": ("desktop", "laptop"),
@@ -123,6 +124,7 @@ NEGATION_CUES = (
 
 TOPIC_QUESTION = {
     "payments": "Are online payments in scope, or is there no payment step at all?",
+    "billing": "Is the first version free only, or does it have paid tiers?",
     "wordpress": "Is the build in WordPress, or is it a custom build?",
     "cms": "Is there a CMS, or is the site hand-built?",
     "ios": "Is it iOS only, or does it also have to work elsewhere?",
@@ -135,6 +137,7 @@ TOPIC_LABEL = {
     "wix": "Wix",
     "cms": "a CMS",
     "payments": "online payments",
+    "billing": "a paid plan",
     "ios": "iOS",
     "android": "Android",
     "desktop": "a desktop version",
@@ -172,9 +175,8 @@ def _has(text: str, words: tuple[str, ...]) -> bool:
     return any(word in low for word in words)
 
 
-def _format_money(value: float, text: str) -> str:
-    symbol = "₹" if re.search(r"₹|rs\.?\b|inr|rupee", text, re.IGNORECASE) else "$"
-    return f"{symbol}{value:,.0f}"
+def _format_money(value: float, rupees: bool) -> str:
+    return f"{'₹' if rupees else '$'}{value:,.0f}"
 
 
 _BARE_AMOUNT = re.compile(r"\b(\d[\d,]{2,})(k|lakh|lakhs|lac|crore|cr)?\b", re.IGNORECASE)
@@ -258,6 +260,11 @@ def _pair(a: int, b: int, severity: str, question: str, reason: str, rule: str) 
 
 
 def _money_conflicts(claims: list[tuple[str, str]]) -> list[dict]:
+    # One currency for the whole message: a later sentence that says "120,000" is
+    # still rupees when an earlier one says so.
+    rupees = any(
+        re.search(r"₹|rs\.?\b|inr|rupee", _claim_text(claim), re.IGNORECASE) for claim in claims
+    )
     totals: list[tuple[int, float, str]] = []
     for index, claim in enumerate(claims):
         text = _claim_text(claim)
@@ -278,9 +285,9 @@ def _money_conflicts(claims: list[tuple[str, str]]) -> list[dict]:
             found.append(
                 _pair(
                     first[0], second[0], "high",
-                    f"Is the budget {_format_money(low, first[2])} or {_format_money(high, first[2])}?",
-                    f"One sentence gives {_format_money(first[1], first[2])} and another gives "
-                    f"{_format_money(second[1], second[2])} for the same work.",
+                    f"Is the budget {_format_money(low, rupees)} or {_format_money(high, rupees)}?",
+                    f"One sentence gives {_format_money(first[1], rupees)} and another gives "
+                    f"{_format_money(second[1], rupees)} for the same work.",
                     "money",
                 )
             )

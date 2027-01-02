@@ -6,7 +6,7 @@ const PRIORITIES = [
   { key: "optional", label: "Optional", hint: "Worth asking, not blocking" },
 ];
 
-export default function QuestionsCard({ questions, onCopy, copied }) {
+export default function QuestionsCard({ questions, onCopy, copied, categoryNote }) {
   const details = questions || [];
   const total = details.length;
 
@@ -22,6 +22,7 @@ export default function QuestionsCard({ questions, onCopy, copied }) {
             One per gap, sorted by priority, each with the line that says why it matters.
             Answering these is what turns the message into a brief.
           </p>
+          {categoryNote ? <p className="card-hint category-note">{categoryNote}</p> : null}
         </div>
         <div className="card-actions">
           <button type="button" className="btn btn-quiet btn-sm" onClick={onCopy}>
