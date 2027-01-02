@@ -43,7 +43,7 @@ TIMEOUT_SECONDS = 6.0
 # Total time one call may spend trying, across models and retries. A page that
 # waits two minutes for a check is worse than a page that says the check did not
 # run, so the whole attempt is on a clock.
-CALL_BUDGET_SECONDS = 24.0
+CALL_BUDGET_SECONDS = 18.0
 CACHE_TTL_SECONDS = 1800.0
 CACHE_MAX_ENTRIES = 128
 
@@ -51,7 +51,7 @@ CACHE_MAX_ENTRIES = 128
 # overloaded or rate limited. Same API, same key, so a 429 on one is often not a
 # 429 on another, and a demo does not have to wait out a bad minute.
 FALLBACK_MODELS = {
-    "openai": ("qwen/qwen4-35b-a3b", "z-ai/glm-5.3-flash", "minimaxai/minimax-m3.1-flash"),
+    "openai": ("qwen/qwen4-35b-a3b", "z-ai/glm-5.3-flash"),
     "gemini": ("gemini-2.5-flash",),
 }
 
