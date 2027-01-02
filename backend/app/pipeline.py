@@ -22,6 +22,7 @@ import re
 import time
 
 from .criteria import PROPOSED_LABEL, acceptance_criteria
+from .contradictions import deterministic_contradictions
 from .extract_stub import (
     DECISION_CHECKLIST,
     candidates as stub_candidates,
@@ -222,7 +223,13 @@ def review_text(text: str) -> ReviewResponse:
         for label, question in missing_decisions(text)
     ]
 
-    contradiction_note = support_note
+    # The rules check runs on every review, model or not: it is the half that
+    # keeps working when the provider is slow. The model's pairs are added on top,
+    # and a pair either one already found is not reported twice.
+    rule_pairs = deterministic_contradictions(
+        [(point.point, point.quote) for point in confirmed]
+    )
+    seen_pairs = {(item["a"], item["b"]) for item in rule_pairs}
     contradictions = [
         Contradiction(
             a=confirmed[item["a"]].point,
@@ -231,9 +238,23 @@ def review_text(text: str) -> ReviewResponse:
             question=item["question"],
             reason=item["reason"],
         )
-        for item in contradictions_raw
+        for item in rule_pairs + [
+            item
+            for item in contradictions_raw
+            if (item["a"], item["b"]) not in seen_pairs
+        ]
         if item["a"] < len(confirmed) and item["b"] < len(confirmed)
     ]
+    if contradictions:
+        contradiction_note = (
+            f"{len(contradictions)} contradiction(s) found between confirmed claims."
+        )
+    elif len(confirmed) >= 2:
+        contradiction_note = "No two confirmed requirements contradict each other."
+        if support_note:
+            contradiction_note = f"{contradiction_note} {support_note}"
+    else:
+        contradiction_note = support_note
 
     questions = _questions(missing, unclear)
 
@@ -329,14 +350,7 @@ def review_text(text: str) -> ReviewResponse:
                 if verdicts
                 else ""
             ),
-            contradiction_note=contradiction_note
-            or (
-                f"{len(contradictions)} contradiction(s) found between confirmed claims."
-                if contradictions
-                else "No two confirmed requirements contradict each other."
-                if contradiction_note == "" and len(confirmed) >= 2
-                else ""
-            ),
+            contradiction_note=contradiction_note,
         ),
         question_details=questions,
         readiness=report,

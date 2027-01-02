@@ -98,13 +98,21 @@ confidence away.
   or `rejected`. A claim that is not verified leaves **Confirmed** and becomes a
   question, so the page never shows an agreement the quote does not carry. Every
   confirmed line is labelled `model-checked` or `quote only`.
-- **Contradictions.** A second call looks for two confirmed claims that cannot both
-  be true, and returns the severity, the reason and the question that settles it.
-  An empty list is the normal answer. If nothing contradicts, nothing is shown.
+- **Contradictions.** Two confirmed claims that cannot both be true, with the
+  severity, the reason and the question that settles it. An empty list is the
+  normal answer. This one has two halves: a rules check that always runs, and a
+  model check that runs when the provider answers. The rules half compares the
+  confirmed sentences for two different launch dates, two different budget
+  totals, a page dated after the event it is for, "no payments at all" beside
+  "payments through Stripe", "iOS only" beside "must work on Android", and both
+  sides being given the same photos. The model half catches the clashes rules
+  cannot read. A pair either half finds is reported once.
 
-Both are optional and neither can break the page: with no key, or on any error or
-timeout, the review carries on with the gate's verdict alone and says which check
-was skipped and why.
+The support check is optional and cannot break the page: with no key, or on any
+error or timeout, the review carries on with the gate's verdict alone and says
+which check was skipped and why. The rules half of the contradiction check has no
+provider in it, so it runs on every review, including the ones where the model
+never answers.
 
 One provider call covers both checks, and the call is built to survive a free
 tier: an answer is cached on the exact prompt for half an hour, a 429, 529 or
@@ -286,6 +294,7 @@ backend/
   app/criteria.py       proposed acceptance criteria per requirement
   app/trace.py          where every brief line came from
   app/support.py        the model checks: support, contradictions, answers, scope
+  app/contradictions.py the contradiction rules that run without a model
   app/scope.py          the agreed brief against a later request
   app/answers.py        the client's reply folded back in
   app/pipeline.py       the review pipeline in one place
@@ -346,4 +355,4 @@ cd backend
 python -m pytest -q
 ```
 
-130 passed.
+133 passed.
